@@ -473,6 +473,42 @@ mark {
 .viewer .link.danger { color: #ff9c8c; }
 .confirm { display: flex; gap: 14px; align-items: baseline; }
 
+/* Bildspelet: mörk helskärm med suddig bakgrund, bilden i mitten och miniatyrer nertill */
+.gallery { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgb(16 12 12 / .9); color: #fff; overflow: hidden; }
+.gallery[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); animation: g-in .22s ease-out; }
+.gallery::backdrop { background: rgb(0 0 0 / .35); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+@keyframes g-in { from { opacity: 0; } }
+.gallery.closing { animation: g-out .18s ease-in forwards; }
+@keyframes g-out { to { opacity: 0; } }
+.g-top { display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top, 0px)) 10px 6px 18px; }
+.g-count { min-width: 4.5em; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.g-date { flex: 1; min-width: 0; overflow: hidden; font-size: 14px; color: rgb(255 255 255 / .6); text-align: center; white-space: nowrap; text-overflow: ellipsis; }
+.g-btn { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgb(255 255 255 / .1); color: #fff; cursor: pointer; transition: background .15s, opacity .15s; }
+.g-btn:hover { background: rgb(255 255 255 / .18); }
+.g-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.g-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.g-stage { position: relative; min-height: 0; }
+.g-track { display: flex; height: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-x; }
+.g-track::-webkit-scrollbar { display: none; }
+.g-slide { flex: 0 0 100%; display: grid; place-items: center; min-width: 0; margin: 0; padding: 8px 16px; scroll-snap-align: center; scroll-snap-stop: always; }
+.g-slide img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 2px; box-shadow: 0 10px 40px rgb(0 0 0 / .45); user-select: none; -webkit-user-select: none; transform: translateY(var(--drag, 0px)) scale(calc(1 - min(var(--drag, 0px) / 1200px, .15))); transition: transform .2s ease-out; }
+.gallery.dragging .g-slide img { transition: none; }
+.gallery.dragging { background: rgb(16 12 12 / .7); }
+.g-nav { position: absolute; top: 50%; margin-top: -22px; background: rgb(0 0 0 / .35); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.g-prev { left: 12px; }
+.g-next { right: 12px; }
+.g-nav:disabled { opacity: 0; pointer-events: none; }
+/* Pilarna behövs inte på pekskärm, där sveper man */
+@media (hover: none) { .g-nav { display: none; } }
+.g-strip { display: flex; gap: 6px; justify-content: safe center; overflow-x: auto; padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)); scrollbar-width: none; }
+.g-strip::-webkit-scrollbar { display: none; }
+.g-thumb { flex: none; width: 52px; height: 52px; padding: 0; border: 0; border-radius: 4px; overflow: hidden; background: rgb(255 255 255 / .08); opacity: .45; cursor: pointer; transition: opacity .15s, transform .15s; }
+.g-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.g-thumb:hover { opacity: .75; }
+.g-thumb.on { opacity: 1; box-shadow: 0 0 0 2px #fff; transform: scale(1.06); }
+.gallery.single .g-nav, .gallery.single .g-strip { display: none; }
+@media (prefers-reduced-motion: reduce) { .gallery[open], .gallery.closing { animation: none; } .g-slide img, .g-thumb { transition: none; } }
+
 /* Kalender */
 .cal-head {
   display: flex;
@@ -1038,7 +1074,7 @@ body.sheet-open { overflow: hidden; }
   color: var(--text);
   box-shadow: 0 12px 40px rgb(0 0 0 / .25);
 }
-.reader::backdrop { background: rgb(0 0 0 / .4); }
+.reader::backdrop { background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .reader[open] { animation: pop .15s ease-out; }
 @keyframes pop { from { transform: scale(.96); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .reader[open] { animation: none; } }
@@ -1827,17 +1863,43 @@ button.reader-film { width: 100%; padding: 0; border: 0; background: none; color
 .reader .prose h2, .reader .prose h3 { margin: 0; line-height: 28px; }
 .reader .prose ul, .reader .prose ol { margin: 0; }
 
-/* Bokmärkesband som hänger från dagens överkant */
-.sheet-grab::before {
-  content: "";
+/* Bokmärket som hänger från dagens överkant är knappen för favorit. Som kontur när
+   dagen inte är favorit, som tygband när den är det. */
+.sheet-grab .day-star {
   position: absolute;
   top: 0;
-  left: 22px;
+  left: 12px;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--muted);
+}
+.sheet-grab .day-star::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 10px;
   width: 22px;
   height: 30px;
-  background: var(--accent);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  background: currentColor;
+  opacity: .8;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 30'%3E%3Cpath d='M1.5 0v28.2L11 21.8l9.5 6.4V0' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 30'%3E%3Cpath d='M1.5 0v28.2L11 21.8l9.5 6.4V0' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
+.sheet-grab .day-star.on::before {
+  opacity: 1;
+  background-color: var(--cloth-base);
+  background-image: var(--cloth);
+  -webkit-mask: none;
+  mask: none;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / .25));
+}
+.sheet-grab .day-star.pop::before { animation: ribbon-drop .35s cubic-bezier(.3, 1.4, .5, 1); transform-origin: top; }
+@media (prefers-reduced-motion: reduce) { .sheet-grab .day-star.pop::before { animation: none; } }
 
 /* Dagen ligger överst i en bunt sidor */
 .sheet-panel {
@@ -2024,7 +2086,9 @@ body.band-top::before { background-color: var(--cloth-base); background-image: v
 /* Knoppen som visar att skalan går att dra, när dagen saknar humör */
 .mood-hint { display: none; opacity: .85; position: absolute; top: 28px; left: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; background: var(--m6); box-shadow: 0 0 0 3px var(--bg), 0 3px 8px rgb(42 20 24 / .25); pointer-events: none; }
 /* Knoppen står kvar i mitten tills man väljer, vickningen spelas en gång när dagen öppnas */
-.mood-slider:not(.set) .mood-hint { display: block; }
+.mood-slider:not(.set) .mood-hint { display: grid; place-items: center; }
+/* Innan man valt står ett neutralt ansikte på knoppen */
+.mood-hint svg { width: 26px; height: 26px; fill: none; stroke: var(--on-mood); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mood-slider.hinting:not(.set) .mood-hint { animation: mood-hint 2.8s .5s cubic-bezier(.45, 0, .55, 1) both; }
 @keyframes mood-hint {
   0% { opacity: 0; transform: scale(.8); }
@@ -2073,6 +2137,11 @@ body.band-top::before { background-color: var(--cloth-base); background-image: v
 .wx-chip { display: inline-flex; align-items: center; gap: 6px; }
 .wx-chip svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
 .wx-chip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Snitthumöret per väder: ikonen, en prick i humörets färg och snittet */
+.facts .wx-moods { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.wx-mood { display: inline-flex; align-items: center; gap: 5px; }
+.wx-mood svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+.wx-mood i { width: 8px; height: 8px; border-radius: 50%; background: var(--m); }
 #temp-trend .gl.zero { stroke: color-mix(in srgb, var(--text) 30%, transparent); }
 #temp-trend .ln.temp { stroke: var(--muted); }
 #temp-trend .pt.temp { fill: var(--text); }
@@ -2333,6 +2402,26 @@ body.band-top::before { background-color: var(--cloth-base); background-image: v
 .post .post-film { gap: 10px; margin-top: 10px; padding: 8px 12px 8px 8px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--bg) 50%, transparent); }
 .post .post-film + .post-film { margin-top: 6px; padding-top: 8px; }
 .post .post-film img { width: 34px; border-radius: 4px; }
+/* Underhållning i flödet ser ut som en biljett: halvrunda hack i sidorna, en perforering
+   före betyget som på en biljettstub och en tunn kontur som följer formen */
+.post .post-film {
+  --notch: 7px;
+  position: relative;
+  min-height: 56px;
+  padding: 8px 14px 8px 16px;
+  border: 0;
+  border-radius: 4px;
+  background: #f6ecda;
+  -webkit-mask: radial-gradient(circle at 0 50%, #0000 var(--notch), #000 calc(var(--notch) + .5px)) left / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, #0000 var(--notch), #000 calc(var(--notch) + .5px)) right / 51% 100% no-repeat;
+  mask: radial-gradient(circle at 0 50%, #0000 var(--notch), #000 calc(var(--notch) + .5px)) left / 51% 100% no-repeat, radial-gradient(circle at 100% 50%, #0000 var(--notch), #000 calc(var(--notch) + .5px)) right / 51% 100% no-repeat;
+}
+.post .post-film-wrap { filter: drop-shadow(0 0 .6px rgb(42 20 24 / .45)) drop-shadow(0 1.5px 1.5px rgb(42 20 24 / .12)); }
+.post .post-film + .post-film, .post .post-film-wrap + .post-film-wrap { margin-top: 8px; }
+.post .post-film .stars { align-self: stretch; display: flex; align-items: center; padding-left: 14px; border-left: 1.5px dashed color-mix(in srgb, var(--muted) 45%, transparent); }
+/* På biljettens stub står stjärnan stor och betyget under */
+.post .post-film .stars { flex-direction: column; justify-content: center; width: 52px; flex: none; box-sizing: content-box; gap: 2px; font-size: 13px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.post .post-film .stars > span { width: 26px; height: 26px; }
+.post .post-film img { border-radius: 2px; }
 .post .pf-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
 .post .pf-title { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .post .media, .post .media:last-child { margin: 10px 0 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
@@ -2401,7 +2490,10 @@ body.band-top::before { background-color: var(--cloth-base); background-image: v
 .post .when { font-size: 23px; font-weight: 700; letter-spacing: -.015em; }
 .post .avatar { overflow: visible; margin-top: -9px; }
 .post .av-wd { position: absolute; top: 48px; left: -12px; right: -12px; font-size: 12.5px; font-weight: 600; line-height: 1; text-align: center; color: var(--muted); letter-spacing: .02em; }
-.post.today .av-wd { color: var(--accent); }
+/* Veckodagen står liten ovanför datumet, i kortets övre marginal så att raderna inte flyttas */
+.post .when { position: relative; }
+.post .when .wd { position: absolute; left: 0; bottom: calc(100% - 2px); font-size: 13px; font-weight: 600; line-height: 1; letter-spacing: 0; color: var(--muted); white-space: nowrap; }
+.post.today .when .wd { color: var(--accent); }
 .post .post-foot, .post .sub { font-size: 12.5px; }
 /* Marginallinjen mellan humöret och texten, som i skrivblocket */
 .post::after {
@@ -2426,6 +2518,30 @@ body.band-top::before { background-color: var(--cloth-base); background-image: v
 }
 /* Konturen ligger kvar osynlig, annars flyttar sig knappens baslinje och raden blir högre */
 :is(.post, .reader-head) .star-btn.on::after { visibility: hidden; }
+/* Konturen i flödet ligger högre upp, närmare kortets överkant */
+.post .star-btn::after { transform: translateY(-3px); }
+/* Humöret i flödet är siffran i bläck, inringad för hand med humörets färg */
+.post .avatar, .post .avatar[data-m] { background: none; color: var(--text); font-size: 18px; }
+.post .avatar.none { background: none; }
+.post .avatar::before {
+  content: '';
+  position: absolute;
+  inset: -4px -6px -3px -5px;
+  z-index: -1;
+  background: var(--m);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 46'%3E%3Cpath d='M30 4C16 1 4 10 4 24s11 19 23 18 20-9 19-21S36 3 22 6' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 46'%3E%3Cpath d='M30 4C16 1 4 10 4 24s11 19 23 18 20-9 19-21S36 3 22 6' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+.post .avatar.none::before { background: var(--line); }
+/* Korten i flödet ligger lite olika snett, som inklistrade i en bok */
+#list .post { transform: rotate(var(--tilt, 0deg)); }
+#list .post:nth-of-type(5n + 1) { --tilt: -.7deg; }
+#list .post:nth-of-type(5n + 2) { --tilt: .5deg; }
+#list .post:nth-of-type(5n + 3) { --tilt: -.3deg; }
+#list .post:nth-of-type(5n + 4) { --tilt: .8deg; }
+#list .post:nth-of-type(5n + 5) { --tilt: -.5deg; }
+/* Raka hörn som papperslappar, och en mjuk skugga under nederkanten */
+#list .post { border-radius: 0; box-shadow: 0 1px 1px rgb(42 20 24 / .08), 0 9px 10px -8px rgb(42 20 24 / .32); }
 :is(.post, .reader-head) .star-btn.on::before {
   content: '';
   position: absolute;
@@ -2443,6 +2559,8 @@ body.band-top::before { background-color: var(--cloth-base); background-image: v
 :is(.post, .reader-head) .star-btn.pop::before { animation: ribbon-drop .35s cubic-bezier(.3, 1.4, .5, 1); transform-origin: top; }
 @keyframes ribbon-drop { from { transform: scaleY(.3); } }
 @media (prefers-reduced-motion: reduce) { :is(.post, .reader-head) .star-btn.pop::before { animation: none; } }
+/* Bokmärket börjar vid kortets överkant */
+.post .star-btn.on::before { top: -24px; height: 47px; }
 /* Texten i flödet står på linjer som i skrivblocket. Alla rader är lika höga, även
    rubriker, listor och nya stycken, så att texten alltid ligger på linjerna. */
 /* Linjerna går över hela kortet som på ett skrivpapper. Rubriken, texten och raden
@@ -2464,6 +2582,195 @@ body.band-top::before { background-color: var(--cloth-base); background-image: v
 .post .prose :is(h2, h3) { font-size: 1em; }
 .post .prose.clamp { max-height: calc(28px * 7); }
 
+/* Humöret ligger under texten tillsammans med vädret och personerna. Marginalen till
+   vänster är nu tom och smalare, men linjen finns kvar som i skrivblocket. */
+.post { grid-template-columns: minmax(0, 1fr); padding-left: 52px; }
+.post::after { left: 36px; }
+.post-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; min-height: 28px; margin-top: 2px; color: var(--text); }
+.pf-s { display: inline-flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 100%; }
+.pf-v { display: inline-flex; align-items: center; gap: 6px; height: 28px; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pf-v svg { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.post .pf-s .avatar { width: 27px; height: 27px; margin: 0 0 0 3px; font-size: 15px; }
+button.pf-s { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+/* Rutan med personerna: datumet och ett namn per rad */
+.pv-date { margin: -6px 0 10px; font-size: 14px; color: var(--muted); }
+.pv-list { margin: 0; padding: 0; list-style: none; }
+.pv-list li { padding: 10px 0; border-top: 1px solid var(--line); font-size: 17px; }
+/* Texten i flödet har bläckets mjukare svarta, som släpper igenom lite av papperet */
+.post .prose { color: rgb(30 30 40 / .88); }
+/* Bilderna i flödet ser ut som gamla papperskopior: raka hörn, vit kant runt om
+   och en liten skugga, lite snett lagda som inklistrade */
+.post .media, .post .media:last-child { gap: 10px; margin: 10px 0 8px; border: 0; border-radius: 0; overflow: visible; }
+.post .media button { padding: 5px; border-radius: 0; background: #fff; box-shadow: 0 1px 1.5px rgb(42 20 24 / .22), 0 4px 8px -2px rgb(42 20 24 / .14); overflow: hidden; }
+.post .media button:nth-child(4n + 1) { rotate: -.8deg; }
+.post .media button:nth-child(4n + 2) { rotate: .7deg; }
+.post .media button:nth-child(4n + 3) { rotate: .4deg; }
+.post .media button:nth-child(4n + 4) { rotate: -.5deg; }
+.post .media img { border-radius: 0; background: var(--line); }
+.post .media .extra { inset: 5px; }
+/* Raden under texten har samma typsnitt som texten, i blyertsgrått */
+.pf-v, .post .pf-s .avatar { font-family: var(--sans); font-weight: 500; color: var(--pencil); }
+.pf-v { font-size: 17px; }
+.post .pf-s .avatar { font-size: 16px; }
+.pf-v svg { stroke: var(--pencil); }
+
+/* Läsläget: dagen ligger på samma papperslapp som i flödet, utan lutning */
+.reader-card { margin: 0; cursor: auto; border-radius: 0; box-shadow: 0 1px 1px rgb(42 20 24 / .08), 0 9px 10px -8px rgb(42 20 24 / .32); padding-bottom: 14px; }
+.reader-card .when { cursor: default; }
+.reader .reader-card .prose { position: static; padding: 0 6px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: 16px; line-height: 28px; color: rgb(30 30 40 / .88); }
+.reader .reader-card .prose::before, .reader .reader-card .prose::after { content: none; }
+.reader .reader-card .prose :is(p, h2, h3, ul, ol, li) { line-height: 28px; }
+/* Namnsdagen står liten och ljus, som en tryckt rad i almanackan */
+.reader-card .reader-names { margin: 0; line-height: 28px; font-size: 12.5px; color: color-mix(in srgb, var(--muted) 65%, transparent); }
+/* Bilderna i läsläget är samma gamla papperskopior som i flödet: raka hörn, vit kant
+   och en liten skugga, lite snett inklistrade */
+.reader-card .reader-photos { gap: 14px; margin: 6px 4px 12px 0; }
+.reader-card .reader-photos button { padding: 6px; border-radius: 0; background: #fff; box-shadow: 0 1px 1.5px rgb(42 20 24 / .22), 0 4px 8px -2px rgb(42 20 24 / .14); transform: none; }
+.reader-card .reader-photos button:nth-child(4n + 1) { rotate: -.8deg; }
+.reader-card .reader-photos button:nth-child(4n + 2) { rotate: .7deg; }
+.reader-card .reader-photos button:nth-child(4n + 3) { rotate: .4deg; }
+.reader-card .reader-photos button:nth-child(4n + 4) { rotate: -.5deg; }
+.reader-card .reader-photos img { border-radius: 0; }
+/* Träning i dagsvyn: vad och minuter på en rad, med ett kryss för att ta bort */
+.training-list { display: flex; flex-direction: column; gap: 6px; }
+.training-list:not(:empty) { margin-bottom: 8px; }
+.tr-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px 40px; gap: 6px; align-items: center; }
+.tr-del { width: 40px; height: 40px; display: grid; place-items: center; }
+.tr-del svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+/* Träningen står på en egen rad ovanför humör, väder och personer */
+/* En tom rad mellan texten och informationen i flödet, som i läsläget */
+#list .post-training, #list .post-stats:not(.post-training + .post-stats) { margin-top: 28px; }
+/* Statistiken är uppdelad i Humör, Väder och Övrigt med en tydlig rubrik och en tunn linje emellan */
+.stats .st-sec + .st-sec { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); }
+.stats .st-head { margin: 0 0 10px; font-size: 18px; font-weight: 700; color: var(--text); }
+.stats .wx-stats { margin-top: 0; padding-top: 0; border-top: 0; }
+.stats .st-sec.wx-stats { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); }
+#st-mood:first-child, .stats #st-mood { margin-top: 0; }
+/* Träning i flödet ser ut som en diskret nummerlapp från ett lopp: ljus lapp med ett tunt
+   band överst och fyra små hål för säkerhetsnålar i hörnen. Minuterna står till höger. */
+.post-training { display: flex; flex-direction: column; gap: 6px; }
+.bib-wrap { filter: drop-shadow(0 0 .5px rgb(42 20 24 / .3)) drop-shadow(0 1px 1px rgb(42 20 24 / .08)); }
+.bib {
+  --hole: 2px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 16px 6px;
+  border-radius: 3px;
+  background: linear-gradient(color-mix(in srgb, var(--accent) 45%, #fdfcf9) 0 3px, #fdfcf9 3px);
+  -webkit-mask: radial-gradient(circle at 9px 13px, #0000 var(--hole), #000 calc(var(--hole) + .5px)) top left / 51% 51% no-repeat, radial-gradient(circle at calc(100% - 9px) 13px, #0000 var(--hole), #000 calc(var(--hole) + .5px)) top right / 51% 51% no-repeat, radial-gradient(circle at 9px calc(100% - 9px), #0000 var(--hole), #000 calc(var(--hole) + .5px)) bottom left / 51% 51% no-repeat, radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #0000 var(--hole), #000 calc(var(--hole) + .5px)) bottom right / 51% 51% no-repeat;
+  mask: radial-gradient(circle at 9px 13px, #0000 var(--hole), #000 calc(var(--hole) + .5px)) top left / 51% 51% no-repeat, radial-gradient(circle at calc(100% - 9px) 13px, #0000 var(--hole), #000 calc(var(--hole) + .5px)) top right / 51% 51% no-repeat, radial-gradient(circle at 9px calc(100% - 9px), #0000 var(--hole), #000 calc(var(--hole) + .5px)) bottom left / 51% 51% no-repeat, radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #0000 var(--hole), #000 calc(var(--hole) + .5px)) bottom right / 51% 51% no-repeat;
+}
+.bib-ico svg { display: block; width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.bib-text { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.bib-kind { display: none; }
+.bib-title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bib-min { display: flex; align-items: baseline; gap: 3px; flex: none; font-size: 13px; line-height: 1; color: var(--muted); }
+.bib-min b { font-size: 17px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.post-training + .post-stats { margin-top: 10px; }
+/* En märkt dag har märkningens text som rubrik överst på lappen, i flödet och i läsläget */
+.post .post-head .special.mark-head { flex-basis: 100%; font-size: 20px; font-weight: 700; line-height: 28px; letter-spacing: -.01em; color: var(--accent); }
+.reader-card .reader-names .dn-mark { display: block; font-size: 20px; font-weight: 700; line-height: 28px; letter-spacing: -.01em; }
+/* Namnsdagen står kvar överst bredvid knapparna, rubriken på raden under så att den får hela bredden */
+.reader-card .reader-names { display: block; }
+.reader-card .reader-names > span { display: block; }
+.reader-card .reader-names .dn-mark .mk-ico { display: none; }
+.sort-pop { scroll-margin-bottom: calc(var(--nav-h, 64px) + 24px); }
+.sort-pop.up { top: auto; bottom: calc(100% + 8px); transform-origin: bottom right; }
+/* Periodval i statistiken: ett fält som fäller ut en meny, som Märk dagen */
+.period-pick { position: relative; margin: 0 0 16px; }
+.period-pick .mark-cur .ki { width: 20px; height: 20px; color: var(--accent); }
+.period-pick .mark-cur .ki-o { display: none; }
+.period-pick .mark-cur .ki-f { display: block; }
+.stats .period-menu { right: 0; display: flex; margin: 0; scroll-margin-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px) + 16px); }
+.stats .period-menu[hidden] { display: none; }
+.stats .period-menu .pill, .stats .period-menu .pill:hover { display: flex; align-items: center; flex: none; justify-content: flex-start; gap: 10px; width: 100%; margin: 0; padding: 10px 12px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 16px; text-align: left; }
+.stats .period-menu .pill:hover, .stats .period-menu .pill:focus-visible { background: color-mix(in srgb, var(--line) 55%, transparent); outline: none; }
+.stats .period-menu .pill[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); font-weight: 600; border: 0; }
+.stats .period-menu .ki { width: 20px; height: 20px; }
+.stats .period-menu.up { top: auto; bottom: calc(100% + 4px); }
+/* Två menyer bredvid varandra: vilken sorts period, och vilken av dem */
+.stat-pickers { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin: 0 0 16px; }
+.stat-pickers .period-pick { margin: 0; }
+.stat-pickers .range-pick[hidden] { display: none; }
+.range-pick .mark-cur { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: block; }
+.stats .range-menu { left: auto; right: 0; min-width: 240px; max-height: 340px; overflow-y: auto; }
+.stats .period-menu:not(.range-menu) { right: auto; }
+/* Underhållning i läsläget är samma biljett som i flödet */
+.reader-card .reader-film { display: block; margin: 14px 0 10px; }
+.reader-card .reader-film .post-film { display: flex; align-items: center; margin: 0; }
+/* Detaljerna står en per rad på linjerna, i blyerts */
+/* En tom rad mellan texten och informationen */
+.rd-details { margin-top: 28px; }
+.rd-row { display: flex; align-items: flex-start; gap: 8px; min-height: 28px; color: var(--pencil); }
+.rd-row svg { width: 21px; height: 21px; margin-top: 3.5px; flex: none; fill: none; stroke: var(--pencil); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.rd-v { font-family: var(--sans); font-weight: 500; font-size: 15px; line-height: 28px; min-width: 0; }
+.rd-note { font-size: 13px; line-height: 28px; color: var(--muted); }
+
+/* Läsläget är bara papperslappar. Rutan runt syns inte, och man sveper mellan lapparna
+   som mellan korten i flödet. Stäng och bokmärket ligger på varje lapp. */
+.reader, .reader .reader-head { background: none; }
+.reader { width: 100%; max-width: 600px; height: auto; max-height: none; border-radius: 0; overflow: visible; box-shadow: none; }
+.reader[open] { animation: none; }
+.reader .reader-head { display: none; }
+.reader-track { align-items: center; }
+.reader-pane { max-height: 86vh; max-height: 86dvh; padding: 18px 16px 22px; overflow-y: auto; }
+.reader-card { margin: 0; padding-top: 26px; box-shadow: 0 1px 1px rgb(42 20 24 / .08), 0 16px 30px -8px rgb(0 0 0 / .4); }
+.reader.opening .reader-card { animation: pop .15s ease-out; }
+@media (prefers-reduced-motion: reduce) { .reader.opening .reader-card { animation: none; } }
+.reader .reader-card .reader-tools { position: absolute; top: 0; right: 6px; display: flex; align-items: flex-start; gap: 2px; min-height: 0; z-index: 2; }
+.reader .reader-card .reader-tools .star-btn { position: relative; top: auto; right: auto; width: 34px; height: 44px; margin: 0; }
+.reader .reader-card .reader-tools .star-btn::after { transform: translateY(-6px); }
+.reader .reader-card .reader-tools .star-btn.on::before { top: 0; height: 30px; }
+.reader .reader-card .reader-tools .close-x { margin: 2px 0 0; }
+.reader-card .reader-foot { margin: 0; line-height: 28px; padding-top: 0; }
+.reader-card .empty { margin: 0; line-height: 28px; }
+/* Första raden lämnar plats åt bokmärket och stäng uppe till höger */
+.reader-card .post-body::before { content: ''; float: right; width: 72px; height: 28px; }
+/* Papperslapparna har lite slitna kanter till vänster och nertill, som utrivna ur ett block. Papperet ligger
+   i ett eget lager med en mask för kanterna, och skuggan följer kanten med drop-shadow. */
+#list .post, .reader-card { isolation: isolate; background: none; box-shadow: none; filter: drop-shadow(0 1px .6px rgb(42 20 24 / .14)) drop-shadow(0 5px 5px rgb(42 20 24 / .16)); }
+.reader-card { filter: drop-shadow(0 1px .6px rgb(42 20 24 / .14)) drop-shadow(0 12px 14px rgb(0 0 0 / .3)); }
+#list .post::before, .reader-card::before {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 0;
+  height: auto;
+  z-index: -1;
+  background-color: #fffdf8;
+  background-image: linear-gradient(#fffdf8, #fffdf8), linear-gradient(to bottom, transparent 27px, color-mix(in srgb, var(--line) 42%, transparent) 0);
+  background-size: 100% 21px, 100% 28px;
+  background-position: 0 0, 0 21px;
+  background-repeat: no-repeat, repeat-y;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='89' viewBox='0 0 4 89'%3E%3Cpath d='M0.43 0.0 L1.35 3.8 L0.51 8.0 L0.74 13.4 L0.84 17.3 L0.45 21.3 L1.24 25.6 L1.19 28.6 L1.92 32.6 L1.33 37.0 L1.55 42.0 L1.30 44.7 L1.59 48.0 L1.22 50.7 L0.90 55.7 L2.20 60.3 L2.19 62.9 L1.91 68.4 L1.67 73.9 L0.97 78.4 L0.81 82.8 L0.92 85.7 L0.43 89.0 L4 89 L4 0Z'/%3E%3C/svg%3E") top left / 4px 89px repeat-y, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='97' height='4' viewBox='0 0 97 4'%3E%3Cpath d='M0 0 L97 0 L97.0 3.35 L96.3 3.06 L91.4 3.48 L88.4 3.34 L83.6 3.30 L78.3 2.95 L75.0 3.06 L71.9 1.99 L69.4 1.86 L65.2 2.36 L61.1 1.91 L57.9 3.23 L54.0 2.38 L51.2 2.63 L45.9 1.87 L41.4 3.08 L36.0 2.03 L32.1 1.83 L29.6 3.21 L24.3 3.22 L19.5 2.03 L14.1 3.60 L9.2 3.37 L4.4 2.49 L0.0 3.35Z'/%3E%3C/svg%3E") bottom left / 97px 4px repeat-x, linear-gradient(#000, #000) top right / calc(100% - 3px) calc(100% - 3px) no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='89' viewBox='0 0 4 89'%3E%3Cpath d='M0.43 0.0 L1.35 3.8 L0.51 8.0 L0.74 13.4 L0.84 17.3 L0.45 21.3 L1.24 25.6 L1.19 28.6 L1.92 32.6 L1.33 37.0 L1.55 42.0 L1.30 44.7 L1.59 48.0 L1.22 50.7 L0.90 55.7 L2.20 60.3 L2.19 62.9 L1.91 68.4 L1.67 73.9 L0.97 78.4 L0.81 82.8 L0.92 85.7 L0.43 89.0 L4 89 L4 0Z'/%3E%3C/svg%3E") top left / 4px 89px repeat-y, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='97' height='4' viewBox='0 0 97 4'%3E%3Cpath d='M0 0 L97 0 L97.0 3.35 L96.3 3.06 L91.4 3.48 L88.4 3.34 L83.6 3.30 L78.3 2.95 L75.0 3.06 L71.9 1.99 L69.4 1.86 L65.2 2.36 L61.1 1.91 L57.9 3.23 L54.0 2.38 L51.2 2.63 L45.9 1.87 L41.4 3.08 L36.0 2.03 L32.1 1.83 L29.6 3.21 L24.3 3.22 L19.5 2.03 L14.1 3.60 L9.2 3.37 L4.4 2.49 L0.0 3.35Z'/%3E%3C/svg%3E") bottom left / 97px 4px repeat-x, linear-gradient(#000, #000) top right / calc(100% - 3px) calc(100% - 3px) no-repeat;
+}
+/* Datumet och humöret står i marginalen, som i en kalenderdagbok. Texten börjar överst. */
+.post { grid-template-columns: 34px minmax(0, 1fr); column-gap: 18px; padding-left: 12px; }
+.post::after { left: 55px; }
+.post-margin { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.post .when { position: static; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; border: 0; background: none; font: inherit; color: var(--text); letter-spacing: 0; cursor: pointer; }
+.post .when b { font-size: 26px; line-height: 26px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.post .when span { font-size: 12px; font-weight: 600; line-height: 1; color: var(--muted); }
+.post .when .mo { line-height: 1.25; text-align: center; font-weight: 500; }
+.post.today .when, .post.today .when span { color: var(--accent); }
+.post-margin .pf-v { flex-direction: column; gap: 1px; height: auto; font-size: 15px; }
+.post-margin .pf-v svg { width: 22px; height: 22px; }
+.post .post-head.empty { min-height: 0; height: 0; }
+.post .post-head .star-btn { position: absolute; top: 6px; right: 10px; margin: 0; }
+.post .post-head .special { flex-basis: auto; }
+.post .prose { padding-right: 20px; }
+/* I dagsvyn visar knoppen på skalan humörets ansikte och siffran står vid rubriken */
+.mood-face-now { margin-left: 4px; }
+.mood-thumb .num svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Egen text för märkningen, under menyn */
+.mark-text { margin-top: 8px; }
+/* Väder och personer lite mindre än humöret */
+.post-stats .pf-v { font-size: 15px; }
+.post-stats .pf-v svg { width: 19px; height: 19px; }
+
 
 .reader-head #reader-star { display: flex; }
 /* Bokmärket i läsläget hänger från dialogens överkant */
@@ -2478,3 +2785,60 @@ body.band-top::before { background-color: var(--cloth-base); background-image: v
 #temp-trend .gl.zero { stroke-dasharray: 3 3; }
 @media (prefers-reduced-motion: reduce) { #temp-trend .tbar { animation: none; } }
 #temp-trend .tbar.neg { transform-origin: top; }
+
+/* Datumet i marginalen är ett litet rivkalenderblad: ett band i bokens tyg med veckodagen
+   och dagens siffra stort på papperet under */
+.post { grid-template-columns: 40px minmax(0, 1fr); column-gap: 14px; padding-left: 10px; }
+.post::after { left: 57px; }
+.post .when {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: 40px;
+  margin-top: 3px;
+  padding: 0 0 3px;
+  border-radius: 4px;
+  overflow: visible;
+  background: #fffefb;
+  box-shadow: 0 0 0 .5px rgb(42 20 24 / .22), 0 1px 2px rgb(42 20 24 / .14);
+  text-align: center;
+}
+.post .when > span:not(.mo) {
+  order: -1;
+  display: block;
+  padding: 3px 0 2px;
+  border-radius: 4px 4px 0 0;
+  background-color: var(--cloth-base);
+  background-image: var(--cloth);
+  color: #fdf3ee;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+.post .when b { display: block; padding-top: 2px; font-size: 21px; line-height: 24px; }
+.post .when .mo { font-size: 9.5px; line-height: 1.15; margin-top: 1px; }
+.post.today .when b { color: var(--accent); }
+.post.today .when > span:not(.mo) { color: #fff; }
+
+/* Bokmärket som inte är valt har samma form och storlek som tygbandet, men bara som en kontur */
+.post .star-btn::after {
+  position: absolute;
+  top: -24px;
+  left: 50%;
+  width: 16px;
+  height: 47px;
+  margin-left: -8px;
+  transform: none;
+  opacity: .7;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 47'%3E%3Cpath d='M.9 0V45.9L8 35.7l7.1 10.2V0' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 47'%3E%3Cpath d='M.9 0V45.9L8 35.7l7.1 10.2V0' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+.reader .reader-card .reader-tools .star-btn::after {
+  top: 0;
+  height: 30px;
+  transform: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 30'%3E%3Cpath d='M.9 0V28.9L8 22.8l7.1 6.1V0' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 30'%3E%3Cpath d='M.9 0V28.9L8 22.8l7.1 6.1V0' fill='none' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}

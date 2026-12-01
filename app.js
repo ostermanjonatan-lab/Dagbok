@@ -67,7 +67,10 @@ function normalize(e) {
       : null,
     photos: Array.isArray(e.photos) ? e.photos.filter((id) => /^[A-Za-z0-9_-]{8,64}$/.test(id)) : [],
     people: cleanPeople(e.people),
+    training: cleanTraining(e.training),
     mark: cleanMark(e.mark),
+    // Egen text för märkningen, till exempel Farfars 90-årsfirande i stället för Födelsedag
+    markText: cleanMark(e.mark) && typeof e.markText === 'string' ? e.markText.trim().slice(0, 80) : '',
     star: e.star === true,
     media: cleanMedia(e),
     updated: typeof e.updated === 'string' ? e.updated : new Date().toISOString(),
@@ -273,30 +276,41 @@ $('set-accent').addEventListener('click', (ev) => {
 
 // Sparar en dag som ändrats utanför skrivytan
 function saveEntry() { persist(); }
-/* Stjärnmärkta dagar. Stjärnan finns på korten i flödet och i läsläget, och sorteringen
-   Stjärnmärkta visar bara dem. */
+/* Bokmärkta dagar. Bokmärket finns på korten i flödet, i läsläget och i dagsvyn, och sorteringen
+   Bokmärkta visar bara dem. */
 const STAR_SVG = '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>';
 function starBtn(key) {
   const on = !!(entries[key] && entries[key].star);
-  return `<button type="button" class="star-btn${on ? ' on' : ''}" data-star="${key}" aria-pressed="${on}" aria-label="${on ? 'Ta bort stjärnan' : 'Stjärnmärk dagen'}"><svg viewBox="0 0 24 24" aria-hidden="true">${STAR_SVG}</svg></button>`;
+  return `<button type="button" class="star-btn${on ? ' on' : ''}" data-star="${key}" aria-pressed="${on}" aria-label="${on ? 'Ta bort bokmärket' : 'Bokmärk dagen'}"><svg viewBox="0 0 24 24" aria-hidden="true">${STAR_SVG}</svg></button>`;
+}
+function setStarBtn(b, on, pop) {
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+  b.setAttribute('aria-label', on ? 'Ta bort bokmärket' : 'Bokmärk dagen');
+  b.classList.remove('pop');
+  if (on && pop) {
+    void b.offsetWidth;
+    b.classList.add('pop');
+  }
 }
 function toggleStar(key) {
-  const e = entries[key];
-  if (!e) return;
-  e.star = !e.star;
-  e.updated = new Date().toISOString();
-  saveEntry(key);
+  const on = !(entries[key] && entries[key].star);
+  if (key === current) {
+    // I dagsvyn går det att bokmärka en tom dag. Dagen sparas då med bara bokmärket,
+    // och tas bort igen om bokmärket tas bort och inget annat är ifyllt.
+    clearTimeout(saveTimer);
+    if (entries[key]) entries[key].star = on;
+    else entries[key] = { star: on, weather: null };
+    save();
+  } else {
+    const e = entries[key];
+    if (!e) return;
+    e.star = on;
+    e.updated = new Date().toISOString();
+    saveEntry(key);
+  }
   buzz(8);
-  document.querySelectorAll(`.star-btn[data-star="${key}"]`).forEach((b) => {
-    b.classList.toggle('on', e.star);
-    b.setAttribute('aria-pressed', String(e.star));
-    b.setAttribute('aria-label', e.star ? 'Ta bort stjärnan' : 'Stjärnmärk dagen');
-    if (e.star) {
-      b.classList.remove('pop');
-      void b.offsetWidth;
-      b.classList.add('pop');
-    }
-  });
+  document.querySelectorAll(`.star-btn[data-star="${key}"]`).forEach((b) => setStarBtn(b, on, true));
   if (sortBy === 'starred') renderList();
 }
 document.addEventListener('click', (ev) => {
@@ -546,9 +560,11 @@ function readForm() {
     mood: moodValue,
     moodScale: 10,
     mark: markValue,
+    markText: markValue ? $('mark-text').value.trim().slice(0, 80) : '',
     star: !!(entries[current] && entries[current].star),
     photos: photos.slice(),
     people: people.slice(),
+    training: cleanTraining(training),
     media: currentMedia(),
   };
 }
@@ -574,14 +590,18 @@ function showDay(key) {
   renderPhotos();
   $('photo-msg').textContent = '';
   people = e && e.people ? e.people.slice() : [];
+  training = e && e.training ? e.training.map((t) => ({ ...t })) : [];
+  renderTraining();
   $('people-input').value = '';
   renderPeople();
   setDayMedia(e && e.media ? e.media : []);
   setMood(e ? e.mood : null);
   if (!moodValue) moodHint();
-  setMark(e ? e.mark : null);
+  setMark(e ? e.mark : null, e ? e.markText : '');
   showWeather(e);
 
+  $('day-star').dataset.star = key;
+  setStarBtn($('day-star'), !!(e && e.star), false);
   setDateLabel(key);
   renderDayNames(key);
   toggleDatePop(false);
@@ -605,7 +625,7 @@ function setStatus(text) { $('status').textContent = text; }
 function save() {
   saveTimer = null;
   const data = readForm();
-  if (!data.text && data.mood == null && !data.mark && !data.photos.length && !data.people.length && !data.media.length) {
+  if (!data.text && data.mood == null && !data.mark && !data.star && !data.photos.length && !data.people.length && !data.training.length && !data.media.length) {
     if (!entries[current]) return;
     delete entries[current];
     persist();
@@ -682,14 +702,14 @@ function rollMood(knob, v, prev) {
   }
   if (!v || !prev || v === prev || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     cur.className = 'num';
-    cur.textContent = v || '';
+    cur.innerHTML = v ? moodFace(v) : '';
     return;
   }
   const up = v > prev;
   cur.className = `num out ${up ? 'out-up' : 'out-down'}`;
   const next = document.createElement('span');
   next.className = `num ${up ? 'in-up' : 'in-down'}`;
-  next.textContent = v;
+  next.innerHTML = moodFace(v);
   knob.appendChild(next);
   setTimeout(() => cur.remove(), 220);
 }
@@ -703,6 +723,10 @@ function setMood(v) {
   rollMood(thumb.firstElementChild, moodValue, prev);
   thumb.dataset.m = moodValue || '';
   if (moodValue) thumb.style.setProperty('--m', `var(--m${moodValue})`);
+  // Knoppen visar ansiktet, siffran står vid rubriken
+  $('mood-face-now').textContent = moodValue || '';
+  // Utan valt humör står ett neutralt ansikte på knoppen i mitten
+  if (!moodValue && !$('mood-hint').firstChild) $('mood-hint').innerHTML = moodFace(6);
   drawMood();
 }
 // Utan humör står en knopp i mitten. Den vickar kort när dagen öppnas, så att det syns att skalan går att dra.
@@ -784,13 +808,20 @@ const MARKS = [
 ];
 const MARK_OF = Object.fromEntries(MARKS.map((m) => [m.key, m]));
 const markIcon = (k) => (MARK_OF[k] ? `<svg class="mk-ico" viewBox="0 0 24 24" aria-hidden="true">${MARK_OF[k].svg}</svg>` : '');
-const markHtml = (k, cls) => (MARK_OF[k] ? `<span class="${cls}">${markIcon(k)}${MARK_OF[k].label}</span>` : '');
+const markHtml = (k, cls, text) => (MARK_OF[k] ? `<span class="${cls}">${markIcon(k)}${escapeHtml(text || MARK_OF[k].label)}</span>` : '');
+// Märkningens text: den egna om man skrivit en, annars märkningens namn
+const markLabel = (e) => (e && MARK_OF[e.mark] ? e.markText || MARK_OF[e.mark].label : '');
 let markValue = null;
 // Märkningen väljs i en meny som fälls ut, första raden tar bort märket
 $('f-mark').innerHTML = `<button type="button" class="pill" role="radio" aria-checked="false" data-mark=""><span class="mk-none" aria-hidden="true"></span>Ingen märkning</button>`
   + MARKS.map((m) => `<button type="button" class="pill" role="radio" aria-checked="false" data-mark="${m.key}">${markIcon(m.key)}${m.label}</button>`).join('');
-function setMark(k) {
+function setMark(k, text) {
   markValue = MARK_OF[k] ? k : null;
+  // Fältet för egen text syns när dagen har en märkning, med märkningens namn som förslag
+  const input = $('mark-text');
+  if (text !== undefined) input.value = text || '';
+  input.hidden = !markValue;
+  input.placeholder = markValue ? MARK_OF[markValue].label : '';
   $('f-mark').querySelectorAll('[data-mark]').forEach((b) => {
     const on = b.dataset.mark === (markValue || '');
     b.setAttribute('aria-checked', String(on));
@@ -798,6 +829,7 @@ function setMark(k) {
   });
   $('mark-cur').innerHTML = markValue ? `${markIcon(markValue)}<span>${MARK_OF[markValue].label}</span>` : '<span class="mark-empty">Ingen märkning</span>';
 }
+$('mark-text').addEventListener('input', scheduleSave);
 function markMenu(open) {
   $('f-mark').hidden = !open;
   $('mark-btn').setAttribute('aria-expanded', String(open));
@@ -838,6 +870,41 @@ $('f-mark').addEventListener('click', (ev) => {
   }
 });
 setMark(null);
+
+/* Träning i dagsvyn: en rad per pass med vad och hur många minuter */
+let training = [];
+function renderTraining() {
+  const used = Object.values(entries).flatMap((e) => (e.training || []).map((t) => t.type));
+  $('training-kinds').innerHTML = [...new Set([...TRAINING_KINDS, ...used])].map((k) => `<option value="${escapeHtml(k)}">`).join('');
+  $('training-list').innerHTML = training.map((t, i) => `<div class="tr-row" data-i="${i}">
+    <input class="tr-type" list="training-kinds" maxlength="40" autocomplete="off" placeholder="Vad" aria-label="Träning" value="${escapeHtml(t.type)}">
+    <input class="tr-min" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="min" aria-label="Minuter" value="${t.min || ''}">
+    <button type="button" class="icon tr-del" aria-label="Ta bort träningen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>`).join('');
+}
+$('training-list').addEventListener('input', (ev) => {
+  const row = ev.target.closest('.tr-row');
+  if (!row) return;
+  const t = training[Number(row.dataset.i)];
+  if (ev.target.classList.contains('tr-type')) t.type = ev.target.value;
+  else {
+    ev.target.value = ev.target.value.replace(/\D/g, '').slice(0, 4);
+    t.min = Number(ev.target.value) || null;
+  }
+  scheduleSave();
+});
+$('training-list').addEventListener('click', (ev) => {
+  const del = ev.target.closest('.tr-del');
+  if (!del) return;
+  training.splice(Number(del.closest('.tr-row').dataset.i), 1);
+  renderTraining();
+  scheduleSave();
+});
+$('training-add').addEventListener('click', () => {
+  training.push({ type: '', min: null });
+  renderTraining();
+  $('training-list').lastElementChild.querySelector('.tr-type').focus();
+});
 
 function stepDay(dir) { go(`#/dag/${shiftKey(current, dir)}`); }
 
@@ -993,7 +1060,7 @@ function attachSwipe({ area, moving, skip, canNext, step, preview }) {
 attachSwipe({
   area: $('view-day'),
   moving: $('view-day'),
-  skip: '.photos, .fmt, .date-pop, .people-pick, .mark-pick, .film-list, .mood-slider',
+  skip: '.photos, .fmt, .date-pop, .people-pick, .mark-pick, .film-list, .training-list, .mood-slider',
   canNext: () => current < todayKey(),
   step: (dir) => stepDay(dir),
 });
@@ -1461,6 +1528,19 @@ function openMediaRow(b) {
 function cleanName(s) {
   return String(s).replace(/\s+/g, ' ').trim().slice(0, 40);
 }
+/* Träning: vad man gjorde och hur länge. Fylls i i dagsvyn och visas bara i läsläget. */
+function cleanTraining(list) {
+  const out = [];
+  for (const t of Array.isArray(list) ? list : []) {
+    const type = t && typeof t.type === 'string' ? t.type.trim().slice(0, 40) : '';
+    if (!type) continue;
+    const min = Math.round(Number(t.min));
+    out.push({ type, min: min >= 1 && min <= 1440 ? min : null });
+  }
+  return out.slice(0, 10);
+}
+const TRAINING_KINDS = ['Promenad', 'Löpning', 'Gym', 'Cykling', 'Simning', 'Yoga', 'Fotboll', 'Padel', 'Dans', 'Skidor'];
+
 function cleanPeople(list) {
   const out = [];
   for (const n of Array.isArray(list) ? list : []) {
@@ -1845,7 +1925,13 @@ function closePhoto() {
 
 document.addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-photo]');
-  if (btn) openPhoto(btn.dataset.photo, !!btn.closest('#photos'));
+  if (!btn) return;
+  // I flödet och läsläget öppnas dagens alla bilder som ett bildspel. +N börjar på den första dolda.
+  const day = !btn.closest('#photos') && btn.closest('.post[data-key], .reader-pane[data-key]');
+  const e = day && entries[day.dataset.key];
+  const at = e && e.photos && e.photos.length ? [...btn.parentNode.querySelectorAll('[data-photo]')].indexOf(btn) : -1;
+  if (at >= 0) openGallery(day.dataset.key, btn.querySelector('.extra') ? at + 1 : at);
+  else openPhoto(btn.dataset.photo, !!btn.closest('#photos'));
 });
 $('viewer-close').addEventListener('click', closePhoto);
 viewer.addEventListener('click', (ev) => { if (ev.target === viewer) closePhoto(); });
@@ -1864,6 +1950,141 @@ $('photo-delete-yes').addEventListener('click', () => {
   scheduleSave();
   closePhoto();
 });
+
+/* Bildspelet: alla bilder från en dag i helskärm. Man sveper eller använder pilarna,
+   trycker på en miniatyr för att hoppa dit och drar nedåt för att stänga. */
+const gallery = $('gallery');
+let gList = [];
+let gIndex = 0;
+
+function openGallery(key, start) {
+  const e = entries[key];
+  if (!e || !e.photos || !e.photos.length) return;
+  gList = e.photos.slice();
+  gIndex = Math.max(0, Math.min(start, gList.length - 1));
+  const many = gList.length > 1;
+  $('g-date').textContent = `${WEEKDAY_CAP[parseKey(key).getDay()]} ${shortDate(key)}`;
+  $('g-track').innerHTML = gList.map((id, i) =>
+    `<figure class="g-slide"><img src="${escapeHtml(photoUrl(id))}" data-id="${escapeHtml(id)}" alt="Bild ${i + 1} av ${gList.length}" draggable="false"${Math.abs(i - gIndex) > 1 ? ' loading="lazy"' : ''}></figure>`).join('');
+  $('g-strip').innerHTML = many ? gList.map((id, i) =>
+    `<button type="button" class="g-thumb" data-i="${i}" aria-label="Bild ${i + 1}"><img src="${escapeHtml(photoUrl(id))}" data-id="${escapeHtml(id)}" alt="" loading="lazy" draggable="false"></button>`).join('') : '';
+  gallery.classList.toggle('single', !many);
+  if (gallery.showModal) gallery.showModal();
+  else gallery.setAttribute('open', '');
+  gallery.classList.remove('closing');
+  gallery.style.removeProperty('--drag');
+  const track = $('g-track');
+  track.scrollLeft = gIndex * track.clientWidth;
+  syncGallery(true);
+}
+
+function closeGallery() {
+  if (!gallery.open) return;
+  const done = () => {
+    gallery.classList.remove('closing');
+    gallery.style.removeProperty('--drag');
+    if (gallery.close) gallery.close();
+    else gallery.removeAttribute('open');
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
+  gallery.classList.add('closing');
+  setTimeout(done, 180);
+}
+
+function syncGallery(instant) {
+  $('g-count').textContent = gList.length > 1 ? `${gIndex + 1} av ${gList.length}` : '';
+  $('g-prev').disabled = gIndex === 0;
+  $('g-next').disabled = gIndex === gList.length - 1;
+  $('g-strip').querySelectorAll('.g-thumb').forEach((t, i) => {
+    const on = i === gIndex;
+    t.classList.toggle('on', on);
+    if (on) t.setAttribute('aria-current', 'true');
+    else t.removeAttribute('aria-current');
+  });
+  const cur = $('g-strip').children[gIndex];
+  if (cur) cur.scrollIntoView({ inline: 'center', block: 'nearest', behavior: instant ? 'auto' : 'smooth' });
+}
+
+function goGallery(i) {
+  if (i < 0 || i >= gList.length) return;
+  const track = $('g-track');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  track.scrollTo({ left: i * track.clientWidth, behavior: reduce ? 'auto' : 'smooth' });
+  gIndex = i;
+  syncGallery();
+}
+
+let gFrame = 0;
+$('g-track').addEventListener('scroll', () => {
+  cancelAnimationFrame(gFrame);
+  gFrame = requestAnimationFrame(() => {
+    const track = $('g-track');
+    const i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+    if (i !== gIndex && i >= 0 && i < gList.length) {
+      gIndex = i;
+      syncGallery();
+    }
+  });
+});
+$('g-prev').addEventListener('click', () => goGallery(gIndex - 1));
+$('g-next').addEventListener('click', () => goGallery(gIndex + 1));
+$('g-close').addEventListener('click', closeGallery);
+$('g-strip').addEventListener('click', (ev) => {
+  const t = ev.target.closest('.g-thumb');
+  if (t) goGallery(Number(t.dataset.i));
+});
+gallery.addEventListener('cancel', (ev) => { ev.preventDefault(); closeGallery(); });
+gallery.addEventListener('keydown', (ev) => {
+  if (ev.key === 'ArrowLeft') { ev.preventDefault(); goGallery(gIndex - 1); }
+  if (ev.key === 'ArrowRight') { ev.preventDefault(); goGallery(gIndex + 1); }
+});
+// Ett tryck bredvid bilden stänger
+$('g-track').addEventListener('click', (ev) => { if (ev.target.classList.contains('g-slide')) closeGallery(); });
+window.addEventListener('resize', () => {
+  if (!gallery.open) return;
+  const track = $('g-track');
+  track.scrollLeft = gIndex * track.clientWidth;
+});
+
+// Dra bilden nedåt för att stänga
+(() => {
+  const track = $('g-track');
+  let sx = 0;
+  let sy = 0;
+  let mode = null;
+  let dy = 0;
+  track.addEventListener('touchstart', (ev) => {
+    if (ev.touches.length !== 1) { mode = null; return; }
+    sx = ev.touches[0].clientX;
+    sy = ev.touches[0].clientY;
+    dy = 0;
+    mode = 'start';
+  }, { passive: true });
+  track.addEventListener('touchmove', (ev) => {
+    if (!mode || mode === 'none') return;
+    const mx = ev.touches[0].clientX - sx;
+    const my = ev.touches[0].clientY - sy;
+    if (mode === 'start') {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      mode = my > 0 && my > Math.abs(mx) * 1.3 ? 'drag' : 'none';
+      if (mode !== 'drag') return;
+      gallery.classList.add('dragging');
+    }
+    ev.preventDefault();
+    dy = Math.max(0, my);
+    gallery.style.setProperty('--drag', `${dy}px`);
+  }, { passive: false });
+  const end = () => {
+    if (mode === 'drag') {
+      gallery.classList.remove('dragging');
+      if (dy > 110) closeGallery();
+      else gallery.style.removeProperty('--drag');
+    }
+    mode = null;
+  };
+  track.addEventListener('touchend', end);
+  track.addEventListener('touchcancel', end);
+})();
 
 /* Den här dagen tidigare år */
 
@@ -1919,59 +2140,89 @@ function postMedia(list) {
       i === 3 && extra > 0 ? `<span class="extra">+${extra}</span>` : ''}</button>`).join('')}</div>`;
 }
 
-function postHtml(k, e, today, searching) {
+// Ett ansikte för varje steg på skalan, från ledset vid 1 till glatt vid 10
+const EYES = '<path d="M9.2 10h.01M14.8 10h.01" stroke-width="2.4"/>';
+const MOOD_FACES = [
+  // 1: gråter, med ledsna ögonbryn och en tår
+  '<path d="M7.4 9.3l2.8-1.2M16.6 9.3l-2.8-1.2"/><path d="M9.2 11h.01M14.8 11h.01" stroke-width="2.4"/><path d="M8.6 17.3Q12 13.4 15.4 17.3"/><path d="M8.4 12.9q-1 1.5-1 2.1a1 1 0 0 0 2 0q0-.6-1-2.1z" stroke-width="1.3"/>',
+  // 2: mycket ledsen, med ledsna ögonbryn
+  '<path d="M7.4 9.3l2.8-1.2M16.6 9.3l-2.8-1.2"/><path d="M9.2 11h.01M14.8 11h.01" stroke-width="2.4"/><path d="M8.4 16.9Q12 13 15.6 16.9"/>',
+  // 3: ledsen
+  EYES + '<path d="M8.6 16.4Q12 13.6 15.4 16.4"/>',
+  // 4: lite ledsen
+  EYES + '<path d="M8.8 15.9Q12 14.4 15.2 15.9"/>',
+  // 5: neutral, åt det tunga hållet
+  EYES + '<path d="M9 15.6l6-.5"/>',
+  // 6: neutral
+  EYES + '<path d="M9 15.2h6"/>',
+  // 7: lite glad
+  EYES + '<path d="M8.8 14.8Q12 16.4 15.2 14.8"/>',
+  // 8: glad
+  EYES + '<path d="M8.4 14.4Q12 17.6 15.6 14.4"/>',
+  // 9: mycket glad, öppen mun
+  EYES + '<path d="M8.4 14h7.2a3.6 3.8 0 0 1-7.2 0z"/>',
+  // 10: skrattar, med glada ögon och stor öppen mun
+  '<path d="M7.9 10.6q1.3-1.8 2.6 0M13.5 10.6q1.3-1.8 2.6 0"/><path d="M7.8 13.4h8.4a4.2 4.6 0 0 1-8.4 0z"/>',
+];
+function moodFace(m) {
+  return `<svg class="mood-face" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/>${MOOD_FACES[Math.min(10, Math.max(1, m)) - 1]}</svg>`;
+}
+
+function postHtml(k, e, today, searching, showMonth) {
   const d = parseKey(k);
   const yesterday = shiftKey(today, -1);
   const rel = k === today ? 'Idag' : k === yesterday ? 'Igår' : '';
   // Vilken särskild dag det är: ens eget märke och helgdagen, om det finns
-  const special = [MARK_OF[e.mark] && MARK_OF[e.mark].label, holidays(d.getFullYear())[k]].filter(Boolean).join(', ');
-  // Raden längst ner, som under en tweet: väder och vem man var med
-  const foot = [];
+  // Märkningen står som en rubrik, en helgdag som en liten rad under
+  const mark = markLabel(e);
+  const holiday = holidays(d.getFullYear())[k] || '';
+  const special = mark || holiday;
+  // Humöret, vädret och personerna står på raden under texten
+  const mood = e.mood ? `<span class="pf-s pf-mood" role="img" aria-label="Humör ${e.mood}" title="Humör"><span class="pf-v">${moodFace(e.mood)}${e.mood}</span></span>` : '';
+  const foot = mood ? [mood] : [];
   if (e.weather) {
-    const g = weatherGroup(e.weather.code);
-    foot.push(`<span class="pf-i">${g != null ? `<svg viewBox="0 0 24 24" aria-hidden="true">${WEATHER_ICONS[g]}</svg>` : ''}${escapeHtml(fmtWeather(e.weather))}</span>`);
+    const w = e.weather;
+    const g = weatherGroup(w.code);
+    const desc = w.code == null ? '' : w.code === 0 ? 'Sol' : WEATHER_TEXT[w.code] || 'Okänt väder';
+    const temp = w.temp != null ? `${String(Math.round(w.temp)).replace('-', '\u2212')}\u00a0°C` : '';
+    foot.push(`<span class="pf-s" role="img" aria-label="${escapeHtml([desc, temp].filter(Boolean).join(', '))}" title="${escapeHtml(desc || 'Väder')}"><span class="pf-v">${g != null ? `<svg viewBox="0 0 24 24" aria-hidden="true">${WEATHER_ICONS[g]}</svg>` : ''}${temp}</span></span>`);
   }
   if (e.people && e.people.length) {
-    foot.push(`<span class="pf-i" title="${escapeHtml(joinNames(e.people))}"><svg viewBox="0 0 24 24" aria-hidden="true">${PEOPLE_ICON}</svg>${e.people.length === 1 ? escapeHtml(e.people[0]) : `${e.people.length} personer`}</span>`);
+    // Namnen visas i en egen ruta när man trycker på personerna
+    foot.push(`<button type="button" class="pf-s pf-people" aria-haspopup="dialog" aria-label="${e.people.length === 1 ? '1 person' : `${e.people.length} personer`}, visa vilka"><span class="pf-v"><svg viewBox="0 0 24 24" aria-hidden="true">${PEOPLE_ICON}</svg>${e.people.length}</span></button>`);
   }
   return `<article class="post${k === today ? ' today' : ''}" data-key="${k}">
-    <span class="avatar${e.mood ? '' : ' none'}" data-m="${e.mood || ''}" style="--m: var(--m${e.mood || 6})" aria-hidden="true">${e.mood || ''}${MARK_OF[e.mark] ? `<span class="av-mk">${miniIcon(e.mark)}</span>` : ''}<span class="av-wd">${WEEKDAY_CAP[d.getDay()].slice(0, 3).toLowerCase()}</span></span>
+    <div class="post-margin">
+      <button type="button" class="when" aria-label="${WEEKDAY_CAP[d.getDay()]} ${shortDate(k)}${showMonth ? ` ${d.getFullYear()}` : ''}${rel ? `, ${rel.toLowerCase()}` : ''}${MARK_OF[e.mark] ? `, ${escapeHtml(markLabel(e))}` : ''}"><b>${d.getDate()}</b><span>${WEEKDAY_CAP[d.getDay()].slice(0, 3).toLowerCase()}</span>${showMonth ? `<span class="mo">${MONTH_SHORT[d.getMonth()]}<br>${d.getFullYear()}</span>` : ''}</button>
+    </div>
     <div class="post-body">
-      <header class="post-head">
-        <button type="button" class="when" aria-label="${WEEKDAY_CAP[d.getDay()]} ${shortDate(k)}${MARK_OF[e.mark] ? `, ${MARK_OF[e.mark].label.toLowerCase()}` : ''}">${shortDate(k)}</button>${rel ? `<span class="rel">· ${rel}</span>` : ''}${starBtn(k)}${special ? `<span class="special">${escapeHtml(special)}</span>` : ''}
-      </header>
-      ${e.text ? `<div class="prose${searching ? '' : ' clamp'}">${Paper.mdToHtml(e.text)}</div>
-      <button type="button" class="link more" hidden>Visa mer</button>` : ''}
-      ${(e.media || []).map((f) => `<div class="post-film">${f.cover ? `<img src="${escapeHtml(photoUrl(f.cover))}" data-id="${escapeHtml(f.cover)}" alt="">` : ''}
-        <span class="pf-text"><span class="pf-kind">${kindIcon(f.kind)}${KINDS[f.kind]}</span><span class="pf-title">${escapeHtml(f.title || 'Utan titel')}</span></span>${f.rating ? starsHtml(f.rating) : ''}</div>`).join('')}
+      <header class="post-head${special ? '' : ' empty'}">${mark ? `<span class="special mark-head">${escapeHtml(mark)}</span>` : ''}${holiday ? `<span class="special">${escapeHtml(holiday)}</span>` : ''}${starBtn(k)}</header>
+      ${e.text ? `<div class="prose">${Paper.mdToHtml(e.text)}</div>` : ''}
+      ${(e.media || []).map((f) => `<div class="post-film-wrap"><div class="post-film">${f.cover ? `<img src="${escapeHtml(photoUrl(f.cover))}" data-id="${escapeHtml(f.cover)}" alt="">` : ''}
+        <span class="pf-text"><span class="pf-kind">${kindIcon(f.kind)}${KINDS[f.kind]}</span><span class="pf-title">${escapeHtml(f.title || 'Utan titel')}</span></span>${f.rating ? starsHtml(f.rating) : ''}</div></div>`).join('')}
       ${postMedia(e.photos)}
-      ${foot.length ? `<div class="post-foot">${foot.join('')}</div>` : ''}
+      ${e.training && e.training.length ? `<div class="post-training">${e.training.map((t) => `<div class="bib-wrap"><div class="bib" role="img" aria-label="${escapeHtml(trainingText(t))}"><span class="bib-ico" aria-hidden="true"><svg viewBox="0 0 24 24">${trainingIcon(t.type)}</svg></span><span class="bib-text"><span class="bib-kind">Träning</span><span class="bib-title">${escapeHtml(t.type)}</span></span>${t.min ? `<span class="bib-min"><b>${t.min}</b>min</span>` : ''}</div></div>`).join('')}</div>` : ''}
+      ${foot.length ? `<div class="post-stats">${foot.join('')}</div>` : ''}
     </div>
   </article>`;
 }
 const WEEKDAY_CAP = ['Söndag', 'Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag'];
+const MONTH_SHORT = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
 const PEOPLE_ICON = '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="16.5" cy="9" r="2.6"/><path d="M15.5 14.2c2.3.1 4.1 1.6 4.8 4.3"/>';
 
-// Långa inlägg visas förkortade tills man trycker på Visa mer
-function markLongPosts(list) {
-  list.querySelectorAll('.prose.clamp').forEach((p) => {
-    if (p.scrollHeight > p.clientHeight + 2) p.nextElementSibling.hidden = false;
-    else p.classList.remove('clamp');
-  });
-}
-
 $('list').addEventListener('click', (ev) => {
-  // Ett tryck var som helst på inlägget öppnar det för läsning, utom på bilder och Visa mer
+  // Ett tryck var som helst på inlägget öppnar det för läsning, utom på bilder och knappar
   const row = ev.target.closest('.media-row');
   if (row) openMediaRow(row);
   const post = ev.target.closest('.post');
   if (post && (ev.target.closest('.when') || !ev.target.closest('button, a')) && window.getSelection().isCollapsed) {
     openReader(post.dataset.key);
   }
-  const more = ev.target.closest('.more');
-  if (!more) return;
-  more.previousElementSibling.classList.remove('clamp');
-  more.hidden = true;
+  const ppl = ev.target.closest('.pf-people');
+  if (ppl) {
+    openPeopleView(ppl.closest('.post').dataset.key);
+    return;
+  }
 });
 
 /* @-sökning: datum, månader, år, veckodagar och helgdagar */
@@ -2186,7 +2437,8 @@ function dayNamesHtml(key) {
 
 // Överst i läsläget: dagens märke, högtider och namnsdag
 function readerTop(key) {
-  const html = markHtml(entries[key] && entries[key].mark, 'dn-mark') + dayNamesHtml(key);
+  // Namnsdagen först bredvid knapparna, märkningen som rubrik under den
+  const html = dayNamesHtml(key) + markHtml(entries[key] && entries[key].mark, 'dn-mark', entries[key] && entries[key].markText);
   return html ? `<p class="reader-names">${html}</p>` : '';
 }
 
@@ -2326,7 +2578,8 @@ const SORTS = {
   worst: { note: 'Sämsta dagarna i hela dagboken', keep: (e) => e.mood != null, order: (a, b) => entries[a].mood - entries[b].mood || (a < b ? 1 : -1) },
   words: { note: 'Mest skrivet i hela dagboken', keep: (e) => wordCount(e) > 0, order: (a, b) => wordCount(entries[b]) - wordCount(entries[a]) || (a < b ? 1 : -1) },
   photos: { note: 'Flest bilder i hela dagboken', keep: (e) => (e.photos || []).length > 0, order: (a, b) => entries[b].photos.length - entries[a].photos.length || (a < b ? 1 : -1) },
-  starred: { note: 'Stjärnmärkta dagar', keep: (e) => e.star, order: (a, b) => (a < b ? 1 : -1) },
+  starred: { note: 'Bokmärkta dagar', keep: (e) => e.star, order: (a, b) => (a < b ? 1 : -1) },
+  marked: { note: 'Märkta dagar', keep: (e) => !!MARK_OF[e.mark], order: (a, b) => (a < b ? 1 : -1) },
 };
 const PAGE = 30;
 let sortBy = 'newest';
@@ -2391,14 +2644,15 @@ function renderList() {
       isAt && !at ? 'Känner inte igen det. Prova @julafton, @24 dec, @maj 2025, @lördagar eller @film.'
         : at && text ? 'Inga dagar matchar.'
         : at ? 'Inget skrivet då.'
-        : sortBy === 'starred' && !lt ? 'Inga stjärnmärkta dagar ännu.'
+        : sortBy === 'starred' && !lt ? 'Inga bokmärkta dagar ännu.'
+        : sortBy === 'marked' && !lt ? 'Inga märkta dagar ännu.'
         : whole ? 'Inga dagar matchar.' : `Inget skrivet i ${monthFmt.format(parseKey(calMonth + '-01'))}.`
     }</p>${whole ? '' : moreMonthHtml()}`;
     return;
   }
 
   const today = todayKey();
-  const byMonth = (whole && (sortBy === 'newest' || sortBy === 'oldest' || sortBy === 'starred')) || (!whole && !!feedFrom);
+  const byMonth = (whole && (sortBy === 'newest' || sortBy === 'oldest' || sortBy === 'starred' || sortBy === 'marked')) || (!whole && !!feedFrom);
   let html = '';
   let month = '';
   // Månaderna i flödet visas hela, sökningar en sida i taget
@@ -2409,15 +2663,14 @@ function renderList() {
       month = m;
       html += `<h2 class="month">${m}</h2>`;
     }
-    html += postHtml(k, entries[k], today, !!text);
+    html += postHtml(k, entries[k], today, !!text, whole && !byMonth);
   }
   if (whole && keys.length > shownCount) {
     html += `<button type="button" class="link show-more" id="show-more">Visa fler (${keys.length - shownCount} kvar)</button>`;
   }
   if (!whole) html += moreMonthHtml();
   list.innerHTML = html;
-  if (text) list.querySelectorAll('.when, .prose, .post-foot').forEach((el) => Paper.highlight(el, text));
-  else markLongPosts(list);
+  if (text) list.querySelectorAll('.when, .prose, .post-stats').forEach((el) => Paper.highlight(el, text));
 }
 
 // Knappen längst ner i flödet går till den närmaste tidigare månaden man har skrivit i
@@ -2497,8 +2750,17 @@ const sortPop = $('sort-pop');
 
 function toggleSort(open) {
   sortPop.hidden = !open;
+  // Hela menyn ska synas ovanför menyraden längst ner. Rullar sidan inte tillräckligt
+  // fälls menyn ut uppåt i stället.
+  if (open) {
+    sortPop.classList.remove('up');
+    sortPop.scrollIntoView({ block: 'nearest' });
+    const nav = document.querySelector('nav');
+    const limit = (nav ? nav.getBoundingClientRect().top : innerHeight) - 8;
+    if (sortPop.getBoundingClientRect().bottom > limit) sortPop.classList.add('up');
+  }
   sortBtn.setAttribute('aria-expanded', String(open));
-  if (open) sortPop.querySelector('[aria-checked="true"]').focus();
+  if (open) sortPop.querySelector('[aria-checked="true"]').focus({ preventScroll: true });
 }
 
 sortBtn.addEventListener('click', () => toggleSort(sortPop.hidden));
@@ -2715,7 +2977,7 @@ function calGridHtml(ym, year) {
     if (wx) cls.push('has-wx');
     const style = e && e.mood ? ` style="--m: var(--m${e.mood})"` : '';
     let label = fmtDate(key) + (e && e.mood ? `, humör ${e.mood}` : e ? ', skrivet' : '');
-    if (e && MARK_OF[e.mark]) label += `, ${MARK_OF[e.mark].label.toLowerCase()}`;
+    if (e && MARK_OF[e.mark]) label += `, ${markLabel(e)}`;
     const big = bigHoliday(key);
     if (big) label += `, ${big.toLowerCase()}`;
     if (e && e.weather) label += `, ${fmtWeather(e.weather)}`;
@@ -2783,6 +3045,58 @@ function bigPhotos(list) {
 
 // Under sidan i läsläget: humöret som en liten skala, vädret och vem man var med
 const PEOPLE_TINTS = ['#c9826b', '#8aa37a', '#7f97b5', '#c2a35a', '#a58bb4', '#6fa3a0'];
+const TRAINING_ICON = '<path d="M2 12h1"/> <path d="M6 8h-2a1 1 0 0 0 -1 1v6a1 1 0 0 0 1 1h2"/> <path d="M6 7v10a1 1 0 0 0 1 1h1a1 1 0 0 0 1 -1v-10a1 1 0 0 0 -1 -1h-1a1 1 0 0 0 -1 1z"/> <path d="M9 12h6"/> <path d="M15 7v10a1 1 0 0 0 1 1h1a1 1 0 0 0 1 -1v-10a1 1 0 0 0 -1 -1h-1a1 1 0 0 0 -1 1z"/> <path d="M18 8h2a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-2"/> <path d="M22 12h-1"/>';
+const trainingText = (t) => (t.min ? `${t.type} ${t.min} min` : t.type);
+// Ikoner för träningssorterna från Tabler Icons (MIT-licens, tabler.io/icons).
+// Sorten känns igen på ord i namnet, annars blir det en skivstång.
+const TRAINING_ICONS = [
+  [/löpband|treadmill/, '<path d="M10 3a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"/> <path d="M3 14l4 1l.5 -.5"/> <path d="M12 18v-3l-3 -2.923l.75 -5.077"/> <path d="M6 10v-2l4 -1l2.5 2.5l2.5 .5"/> <path d="M21 22a1 1 0 0 0 -1 -1h-16a1 1 0 0 0 -1 1"/> <path d="M18 21l1 -11l2 -1"/>'],
+  [/löp|jogg/, '<path d="M13 4m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/> <path d="M4 17l5 1l.75 -1.5"/> <path d="M15 21l0 -4l-4 -3l1 -6"/> <path d="M7 12l0 -3l5 -1l3 3l3 1"/>'],
+  [/promenad|gå|vandr/, '<path d="M13 4m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/> <path d="M7 21l3 -4"/> <path d="M16 21l-2 -4l-3 -3l1 -6"/> <path d="M6 12l2 -3l4 -1l3 3l3 1"/>'],
+  [/cykl|spinning/, '<path d="M5 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/> <path d="M19 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/> <path d="M12 19l0 -4l-3 -3l5 -4l2 3l3 0"/> <path d="M17 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/>'],
+  [/sim/, '<path d="M16 9m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/> <path d="M6 11l4 -2l3.5 3l-1.5 2"/> <path d="M3 16.75a2.4 2.4 0 0 0 1 .25a2.4 2.4 0 0 0 2 -1a2.4 2.4 0 0 1 2 -1a2.4 2.4 0 0 1 2 1a2.4 2.4 0 0 0 2 1a2.4 2.4 0 0 0 2 -1a2.4 2.4 0 0 1 2 -1a2.4 2.4 0 0 1 2 1a2.4 2.4 0 0 0 2 1a2.4 2.4 0 0 0 1 -.25"/>'],
+  [/yoga/, '<path d="M12 4m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/> <path d="M4 20h4l1.5 -3"/> <path d="M17 20l-1 -5h-5l1 -7"/> <path d="M4 10l4 -1l4 -1l4 1.5l4 1.5"/>'],
+  [/stretch|pilates|rörlighet/, '<path d="M16 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/> <path d="M5 20l5 -.5l1 -2"/> <path d="M18 20v-5h-5.5l2.5 -6.5l-5.5 1l1.5 2"/>'],
+  [/gymnastik/, '<path d="M7 7a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"/> <path d="M13 21l1 -9l7 -6"/> <path d="M3 11h6l5 1"/> <path d="M11.5 8.5l4.5 -3.5"/>'],
+  [/fotboll/, '<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/> <path d="M12 7l4.76 3.45l-1.76 5.55h-6l-1.76 -5.55z"/> <path d="M12 7v-4m3 13l2.5 3m-.74 -8.55l3.74 -1.45m-11.44 7.05l-2.56 2.95m.74 -8.55l-3.74 -1.45"/>'],
+  [/padel|pingis|bordtennis/, '<path d="M12.718 20.713a7.64 7.64 0 0 1 -7.48 -12.755l.72 -.72a7.643 7.643 0 0 1 9.105 -1.283l2.387 -2.345a2.08 2.08 0 0 1 3.057 2.815l-.116 .126l-2.346 2.387a7.644 7.644 0 0 1 -1.052 8.864"/> <path d="M14 18m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"/> <path d="M9.3 5.3l9.4 9.4"/>'],
+  [/tennis|badminton|squash/, '<path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/> <path d="M6 5.3a9 9 0 0 1 0 13.4"/> <path d="M18 5.3a9 9 0 0 0 0 13.4"/>'],
+  [/basket/, '<path d="M10 4a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"/> <path d="M5 21l3 -3l.75 -1.5"/> <path d="M14 21v-4l-4 -3l.5 -6"/> <path d="M5 12l1 -3l4.5 -1l3.5 3l4 1"/> <path d="M18.5 16a.5 .5 0 1 0 0 -1a.5 .5 0 0 0 0 1z" fill="currentColor"/>'],
+  [/volleyboll/, '<path d="M13 4a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"/> <path d="M20.5 10a.5 .5 0 1 0 0 -1a.5 .5 0 0 0 0 1z" fill="currentColor"/> <path d="M2 16l5 1l.5 -2.5"/> <path d="M11.5 21l2.5 -5.5l-5.5 -3.5l3.5 -4l3 4l4 2"/>'],
+  [/handboll/, '<path d="M13 21l3.5 -2l-4.5 -4l2 -4.5"/> <path d="M7 6l2 4l5 .5l4 2.5l2.5 3"/> <path d="M4 20l5 -1l1.5 -2"/> <path d="M15 7a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"/> <path d="M9.5 5a.5 .5 0 1 0 0 -1a.5 .5 0 0 0 0 1z" fill="currentColor"/>'],
+  [/dans|zumba/, '<path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/> <path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/> <path d="M9 17v-13h10v13"/> <path d="M9 8h10"/>'],
+  [/skridsko/, '<path d="M5.905 5h3.418a1 1 0 0 1 .928 .629l1.143 2.856a3 3 0 0 0 2.207 1.83l4.717 .926a2.084 2.084 0 0 1 1.682 2.045v.714a1 1 0 0 1 -1 1h-13.895a1 1 0 0 1 -1 -1.1l.8 -8a1 1 0 0 1 1 -.9z"/> <path d="M3 19h17a1 1 0 0 0 1 -1"/> <path d="M9 15v4"/> <path d="M15 15v4"/>'],
+  [/skid|längd|slalom|snowboard/, '<path d="M15 3a1 1 0 1 0 2 0a1 1 0 0 0 -2 0"/> <path d="M7 19l4 -2.5l-.5 -1.5"/> <path d="M16 21l-1 -6l-4.5 -3l3.5 -6"/> <path d="M7 9l1.5 -3h5.5l2 4l3 1"/> <path d="M3 17c.399 1.154 .899 1.805 1.5 1.951c6 1.464 10.772 2.262 13.5 2.927c1.333 .325 2.333 0 3 -.976"/>'],
+];
+function trainingIcon(type) {
+  const t = (type || '').toLowerCase();
+  const hit = TRAINING_ICONS.find(([re]) => re.test(t));
+  return hit ? hit[1] : TRAINING_ICON;
+}
+
+// Humör, väder, personer och träning i läsläget, en rad var
+function readerDetails(e, key) {
+  const rows = [];
+  if (e.mood) {
+    rows.push(`<div class="rd-row" role="img" aria-label="Humör ${e.mood} av 10">${moodFace(e.mood)}<span class="rd-v">${e.mood} av 10</span></div>`);
+  }
+  if (e.training && e.training.length) {
+    // En rad per pass, med ikonen för sorten
+    for (const t of e.training) rows.push(`<div class="rd-row"><svg viewBox="0 0 24 24" aria-hidden="true">${trainingIcon(t.type)}</svg><span class="rd-v">${escapeHtml(trainingText(t))}</span></div>`);
+  }
+  if (e.weather) {
+    const w = e.weather;
+    const g = weatherGroup(w.code);
+    const what = w.code == null ? '' : w.code === 0 ? 'Sol' : WEATHER_TEXT[w.code] || '';
+    const temp = w.temp != null ? `${String(Math.round(w.temp)).replace('-', '\u2212')}\u00a0°C` : '';
+    rows.push(`<div class="rd-row">${g != null ? `<svg viewBox="0 0 24 24" aria-hidden="true">${WEATHER_ICONS[g]}</svg>` : ''}<span class="rd-v">${[temp, escapeHtml(what.toLowerCase())].filter(Boolean).join(', ')}</span></div>`);
+  }
+  if (e.people && e.people.length) {
+    rows.push(`<div class="rd-row"><svg viewBox="0 0 24 24" aria-hidden="true">${PEOPLE_ICON}</svg><span class="rd-v">${escapeHtml(joinNames(e.people))}</span></div>`);
+  }
+  return rows.length ? `<div class="rd-details">${rows.join('')}</div>` : '';
+}
+
 function readerInfo(e) {
   let html = '';
   if (e.mood) {
@@ -2817,34 +3131,52 @@ function readerInfo(e) {
   return html ? `<div class="reader-info">${html}</div>` : '';
 }
 
+// Varje dag är en egen papperslapp som man sveper mellan, som korten i flödet.
+// Stäng och bokmärket ligger på lappen så att de följer med när man sveper.
+const READER_TILTS = [-0.7, 0.5, -0.3, 0.8, -0.5];
 function readerPane(key) {
   const e = entries[key];
-  if (!e) {
-    return `<div class="reader-pane" data-key="${key}">${readerTop(key)}
-      <p class="empty">Inget skrivet den här dagen.</p>
-      <div class="reader-foot"><button type="button" class="link reader-edit" data-key="${key}">Skriv för den här dagen</button></div>
-    </div>`;
-  }
-  const info = readerInfo(e);
-  return `<div class="reader-pane" data-key="${key}">${readerTop(key)}
-    ${e.text ? `<div class="prose">${Paper.mdToHtml(e.text)}</div>` : ''}
-    ${info}
-    ${(e.media || []).map((f, i) => `<button type="button" class="reader-film" data-key="${key}" data-i="${i}">${f.cover ? `<img src="${escapeHtml(photoUrl(f.cover))}" data-id="${escapeHtml(f.cover)}" alt="">` : ''}
-      <div><div class="fs-kind">${kindIcon(f.kind)}${KINDS[f.kind]}</div><div class="rf-title">${escapeHtml(f.title || 'Utan titel')}</div>${f.rating ? starsHtml(f.rating) : ''}</div></button>
+  const d = parseKey(key);
+  const tilt = READER_TILTS[d.getDate() % READER_TILTS.length];
+  const tools = `<header class="post-head reader-tools">${e ? starBtn(key) : ''}<button type="button" class="icon close-x reader-x" aria-label="Stäng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>`;
+  const margin = `<div class="post-margin"><span class="when"><b>${d.getDate()}</b><span>${WEEKDAY_CAP[d.getDay()].slice(0, 3).toLowerCase()}</span></span></div>`;
+  const body = e ? `${readerTop(key)}
+        ${e.text ? `<div class="prose">${Paper.mdToHtml(e.text)}</div>` : ''}
+        ${(e.media || []).map((f, i) => `<button type="button" class="reader-film post-film-wrap" data-key="${key}" data-i="${i}"><span class="post-film">${f.cover ? `<img src="${escapeHtml(photoUrl(f.cover))}" data-id="${escapeHtml(f.cover)}" alt="">` : ''}
+          <span class="pf-text"><span class="pf-kind">${kindIcon(f.kind)}${KINDS[f.kind]}</span><span class="pf-title">${escapeHtml(f.title || 'Utan titel')}</span></span>${f.rating ? starsHtml(f.rating) : ''}</span></button>
 `).join('')}
-    ${bigPhotos(e.photos)}
-    <div class="reader-foot"><button type="button" class="link reader-edit" data-key="${key}">Redigera dagen</button></div>
+        ${bigPhotos(e.photos)}
+        ${readerDetails(e, key)}
+        <div class="reader-foot"><button type="button" class="link reader-edit" data-key="${key}">Redigera dagen</button></div>`
+    : `${readerTop(key)}
+        <p class="empty">Inget skrivet den här dagen.</p>
+        <div class="reader-foot"><button type="button" class="link reader-edit" data-key="${key}">Skriv för den här dagen</button></div>`;
+  return `<div class="reader-pane" data-key="${key}">
+    <article class="post reader-card${key === todayKey() ? ' today' : ''}" style="rotate: ${tilt}deg">
+      ${tools}
+      ${margin}
+      <div class="post-body">
+        ${body}
+      </div>
+    </article>
   </div>`;
 }
 
 let readerKey = null;
 
-function showReaderDay(key) {
+function showReaderDay(key, fresh) {
   readerKey = key;
   const { prev, next } = writtenNeighbors(key);
   const keys = [prev, key, next].filter(Boolean);
   const track = $('reader-track');
-  track.innerHTML = keys.map(readerPane).join('');
+  // Lapparna som redan finns återanvänds, annars blinkar de till efter varje svepning
+  const have = fresh ? new Map() : new Map([...track.children].map((p) => [p.dataset.key, p]));
+  track.replaceChildren(...keys.map((k) => {
+    if (have.has(k)) return have.get(k);
+    const t = document.createElement('template');
+    t.innerHTML = readerPane(k).trim();
+    return t.content.firstElementChild;
+  }));
   // Panelen för dagen läggs i mitten så att man kan svepa åt båda hållen
   track.scrollLeft = keys.indexOf(key) * track.clientWidth;
   $('reader-title').textContent = shortDate(key);
@@ -2861,7 +3193,10 @@ function openReader(key) {
   const reader = $('reader');
   if (reader.showModal) { if (!reader.open) reader.showModal(); }
   else reader.setAttribute('open', '');
-  showReaderDay(key);
+  showReaderDay(key, true);
+  // Lappen hoppar fram bara när rutan öppnas, inte när man sveper
+  reader.classList.add('opening');
+  setTimeout(() => reader.classList.remove('opening'), 200);
 }
 
 function stepReader(dir) {
@@ -2891,6 +3226,23 @@ function onReaderScroll() {
 }
 
 // Ett tryck på en film, serie eller bok visar den för läsning. Ändra öppnar fönstret för att redigera.
+/* Rutan med vilka man var med, från personerna i flödet */
+const peopleView = $('people-view');
+function openPeopleView(key) {
+  const e = entries[key];
+  if (!e || !e.people || !e.people.length) return;
+  $('pv-date').textContent = `${WEEKDAY_CAP[parseKey(key).getDay()]} ${shortDate(key)}`;
+  $('pv-list').innerHTML = e.people.map((n) => `<li>${escapeHtml(n)}</li>`).join('');
+  if (peopleView.showModal) peopleView.showModal();
+  else peopleView.setAttribute('open', '');
+}
+function closePeopleView() {
+  if (peopleView.close) peopleView.close();
+  else peopleView.removeAttribute('open');
+}
+$('pv-close').addEventListener('click', closePeopleView);
+peopleView.addEventListener('click', (ev) => { if (ev.target === peopleView) closePeopleView(); });
+
 const filmView = $('film-view');
 let filmViewing = null;
 function openFilmView(key, i, item, id) {
@@ -3019,8 +3371,6 @@ try {
   if (p === 'week' || p === 'year' || p === 'all') statPeriod = p;
 } catch {}
 
-// Senaste veckan är de sju dagarna fram till och med idag
-const weekStart = () => shiftKey(todayKey(), -6);
 function weekRange(start) {
   const a = parseKey(start);
   const b = parseKey(shiftKey(start, 6));
@@ -3029,31 +3379,95 @@ function weekRange(start) {
 }
 
 
-function periodKeys(period, ym) {
+/* Vilken vecka, månad eller år statistiken gäller. 'latest' är de senaste 7 eller 30 dagarna
+   eller de senaste tolv månaderna, annars en bestämd vecka (måndagens datum), månad eller år. */
+const SEL_KEY = 'dagbok.statval';
+let statSel = { week: 'latest', month: 'latest', year: 'latest' };
+try { Object.assign(statSel, JSON.parse(localStorage.getItem(SEL_KEY) || '{}')); } catch {}
+const mondayOf = (k) => shiftKey(k, -((parseKey(k).getDay() + 6) % 7));
+// Veckonummer enligt ISO, som i svenska almanackor
+function weekNumber(k) {
+  const d = parseKey(k);
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+  return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+}
+// Dagarna som Vecka och Månad visar
+function statDays() {
+  const sel = statSel[statPeriod];
+  if (statPeriod === 'week') {
+    const start = sel === 'latest' ? shiftKey(todayKey(), -6) : sel;
+    return [...Array(7)].map((_, i) => shiftKey(start, i));
+  }
+  if (sel === 'latest') return [...Array(30)].map((_, i) => shiftKey(todayKey(), i - 29));
+  const [y, m] = sel.split('-').map(Number);
+  return [...Array(new Date(y, m, 0).getDate())].map((_, i) => `${sel}-${pad(i + 1)}`);
+}
+// Månaderna som År visar
+function statMonths() {
+  const sel = statSel.year;
+  if (sel === 'latest') return [...Array(12)].map((_, i) => shiftYm(todayKey().slice(0, 7), i - 11));
+  return [...Array(12)].map((_, i) => `${sel}-${pad(i + 1)}`);
+}
+function periodKeys(period) {
   const all = Object.keys(entries).sort();
   if (period === 'all') return all;
-  if (period === 'week') return all.filter((k) => k >= weekStart() && k <= todayKey());
-  if (period === 'year') return all.filter((k) => k.slice(0, 4) === ym.slice(0, 4));
-  return all.filter((k) => k.slice(0, 7) === ym);
+  if (period === 'year') {
+    const ms = new Set(statMonths());
+    return all.filter((k) => ms.has(k.slice(0, 7)));
+  }
+  const days = statDays();
+  return all.filter((k) => k >= days[0] && k <= days[days.length - 1]);
+}
+// Namnet på det som är valt, i menyn och i diagrammens rubriker
+function selLabel(period, sel) {
+  if (sel === 'latest') return { week: 'Senaste 7 dagarna', month: 'Senaste 30 dagarna', year: 'Senaste 12 månaderna' }[period];
+  if (period === 'week') {
+    const y = parseKey(sel).getFullYear();
+    return `Vecka ${weekNumber(sel)}, ${weekRange(sel)}${String(y) !== todayKey().slice(0, 4) ? ` ${y}` : ''}`;
+  }
+  if (period === 'month') return cap(monthFmt.format(parseKey(sel + '-01')));
+  return sel;
+}
+// Valen i menyn: det senaste först, sedan varje vecka, månad eller år som har inlägg, nyast först
+function selOptions(period) {
+  const keys = Object.keys(entries).sort().reverse();
+  const of = period === 'week' ? mondayOf : period === 'month' ? (k) => k.slice(0, 7) : (k) => k.slice(0, 4);
+  return ['latest', ...new Set(keys.map(of))];
+}
+function renderSelMenu() {
+  const show = statPeriod !== 'all';
+  $('range-pick').hidden = !show;
+  if (!show) return;
+  const opts = selOptions(statPeriod);
+  if (!opts.includes(statSel[statPeriod])) statSel[statPeriod] = 'latest';
+  const cur = statSel[statPeriod];
+  $('range-cur').textContent = selLabel(statPeriod, cur);
+  $('stat-range').innerHTML = opts.map((o) => `<button type="button" class="pill" role="radio" data-sel="${o}" aria-checked="${o === cur}">${escapeHtml(selLabel(statPeriod, o))}</button>`).join('');
 }
 
 const moodsOf = (keys) => keys.map((k) => entries[k].mood).filter(Boolean);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function renderStats() {
-  const ym = calMonth;
-  const year = ym.slice(0, 4);
-  const keys = periodKeys(statPeriod, ym);
-  const monthName = monthFmt.format(parseKey(ym + '-01'));
+  renderSelMenu();
+  const keys = periodKeys(statPeriod);
 
   document.querySelectorAll('#stat-period .pill').forEach((b) => {
     b.setAttribute('aria-checked', String(b.dataset.period === statPeriod));
     b.tabIndex = b.dataset.period === statPeriod ? 0 : -1;
   });
+  // Fältet visar vald period med samma ikon som i menyn
+  const curBtn = document.querySelector(`#stat-period [data-period="${statPeriod}"]`);
+  $('period-cur').innerHTML = curBtn ? curBtn.innerHTML : '';
 
-  // Perioden syns redan i valet och i kalendern, bara veckans datum behöver stå ut
-  $('month-stats-title').hidden = statPeriod !== 'week';
-  $('month-stats-title').textContent = statPeriod === 'week' ? weekRange(weekStart()) : '';
+  // Datumen står ut när det senaste är valt, annars syns perioden redan i valet
+  const latestDays = (statPeriod === 'week' || statPeriod === 'month') && statSel[statPeriod] === 'latest';
+  $('month-stats-title').hidden = !latestDays;
+  if (latestDays) {
+    const d = statDays();
+    $('month-stats-title').textContent = statPeriod === 'week' ? weekRange(d[0]) : `${shortDate(d[0])}–${shortDate(d[d.length - 1])}`;
+  }
 
   $('stats-body').hidden = !keys.length;
   $('stats-empty').hidden = !!keys.length;
@@ -3106,7 +3520,41 @@ function renderStats() {
     for (const n of entries[k].people || []) met[n] = (met[n] || 0) + 1;
   }
   const top = Object.entries(met).sort((a, b) => b[1] - a[1])[0];
-  if (top && top[1] >= 2) facts.push(['Oftast med', `${top[0]}, ${dagar(top[1])}`]);
+  // Övrigt: personer, träning och underhållning under perioden
+  const other = [];
+  if (top && top[1] >= 2) other.push(['Oftast med', `${top[0]}, ${dagar(top[1])}`]);
+
+  // Träning under perioden, under en egen rubrik
+  const passes = keys.flatMap((k) => entries[k].training || []);
+  const tf = [];
+  if (passes.length) {
+    const hm = (m) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`);
+    const mins = passes.reduce((sum, t) => sum + (t.min || 0), 0);
+    const trainDays = keys.filter((k) => (entries[k].training || []).length);
+    tf.push(['Pass', `${passes.length} pass på ${dagar(trainDays.length)}`]);
+    if (mins) tf.push(['Sammanlagt', hm(mins)]);
+    // Vanligaste träningen, och hur mycket tid den fått
+    const byType = {};
+    for (const t of passes) {
+      const k = t.type.toLowerCase();
+      byType[k] = byType[k] || { name: t.type, n: 0, min: 0 };
+      byType[k].n++;
+      byType[k].min += t.min || 0;
+    }
+    const types = Object.values(byType).sort((x, y) => y.n - x.n || y.min - x.min);
+    tf.push(['Vanligast', `${types[0].name}, ${types[0].n} pass${types[0].min ? `, ${hm(types[0].min)}` : ''}`]);
+    if (types.length > 1) tf.push(['Per sort', joinNames(types.map((t) => `${t.name} ${t.n}`))]);
+    // Humöret på dagar med och utan träning, när det finns minst två dagar av varje
+    const moodOf = (list) => list.map((k) => entries[k].mood).filter(Boolean);
+    const withT = moodOf(trainDays);
+    const without = moodOf(keys.filter((k) => !(entries[k].training || []).length));
+    if (withT.length >= 2 && without.length >= 2) {
+      const avg = (v) => v.reduce((x, y) => x + y, 0) / v.length;
+      tf.push(['Humör', `${fmtDec(avg(withT))} med träning, ${fmtDec(avg(without))} utan`]);
+    }
+  }
+  $('training-facts').innerHTML = tf.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`).join('');
+  $('st-training').hidden = !tf.length;
 
   // Underhållning under perioden
   const seen = { film: 0, serie: 0, bok: 0, spel: 0, forestallning: 0 };
@@ -3115,7 +3563,9 @@ function renderStats() {
   }
   const seenText = Object.entries(seen).filter(([, n]) => n)
     .map(([kind, n]) => `${n} ${KIND_COUNT[kind][n === 1 ? 0 : 1]}`);
-  if (seenText.length) facts.push(['Underhållning', joinNames(seenText)]);
+  if (seenText.length) other.push(['Underhållning', joinNames(seenText)]);
+  $('other-facts').innerHTML = other.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`).join('');
+  $('st-other').hidden = !other.length;
 
 
   $('facts').innerHTML = facts.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`).join('');
@@ -3150,7 +3600,7 @@ function renderWeatherStats(keys) {
     if (g != null) (groups[g] = groups[g] || []).push(k);
   }
   const order = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
-  $('wx-chips').innerHTML = order.map((g) => `<span class="wx-chip"><svg viewBox="0 0 24 24" aria-hidden="true">${WEATHER_ICONS[g]}</svg>${WX_NAME[g]}<b>${groups[g].length}</b></span>`).join('');
+  $('wx-chips').innerHTML = order.map((g) => `<span class="wx-chip" role="img" aria-label="${WX_NAME[g]}, ${dagar(groups[g].length)}" title="${WX_NAME[g]}"><svg viewBox="0 0 24 24" aria-hidden="true">${WEATHER_ICONS[g]}</svg><b>${groups[g].length} d</b></span>`).join('');
 
   const facts = [];
   const temps = withWx.filter((k) => entries[k].weather.temp != null);
@@ -3165,15 +3615,19 @@ function renderWeatherStats(keys) {
       facts.push(['Kallast', `${fmtTemp(t(cold))}, ${shortDate(cold)}`]);
     }
   }
-  // Humöret i olika väder, bara när det finns minst tre dagar i minst två sorters väder
-  const byWx = order.map((g) => [g, groups[g].map((k) => entries[k].mood).filter(Boolean)]).filter(([, m]) => m.length >= 3);
-  if (byWx.length >= 2) {
+  // Snitthumöret i varje sorts väder som har dagar med humör
+  const byWx = order.map((g) => [g, groups[g].map((k) => entries[k].mood).filter(Boolean)]).filter(([, m]) => m.length);
+  if (byWx.length) {
     const avgOf = (m) => m.reduce((s, x) => s + x, 0) / m.length;
     byWx.sort((a, b) => avgOf(b[1]) - avgOf(a[1]));
-    const [best, worst] = [byWx[0], byWx[byWx.length - 1]];
-    facts.push(['Humör och väder', `Bäst vid ${WX_NAME[best[0]].toLowerCase()} (${fmtDec(avgOf(best[1]))}), sämst vid ${WX_NAME[worst[0]].toLowerCase()} (${fmtDec(avgOf(worst[1]))})`]);
+    // Snitthumöret för varje sorts väder, bäst först, med humörets färg som en prick
+    const html = byWx.map(([g, m]) => {
+      const avg = avgOf(m);
+      return `<span class="wx-mood" role="img" aria-label="${WX_NAME[g]}, snitthumör ${fmtDec(avg)}" title="${WX_NAME[g]}"><svg viewBox="0 0 24 24" aria-hidden="true">${WEATHER_ICONS[g]}</svg><i style="--m: var(--m${Math.min(10, Math.max(1, Math.round(avg)))})"></i>${fmtDec(avg)}</span>`;
+    }).join('');
+    facts.push(['Humör efter väder', html, true]);
   }
-  $('wx-facts').innerHTML = facts.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`).join('');
+  $('wx-facts').innerHTML = facts.map(([k, v, raw]) => `<dt>${k}</dt><dd${raw ? ' class="wx-moods"' : ''}>${raw ? v : escapeHtml(v)}</dd>`).join('');
   renderTempTrend();
 }
 
@@ -3284,10 +3738,8 @@ function renderTempDays(data) {
 function renderTempTrend() {
   const tempOf = (k) => (entries[k] && entries[k].weather && entries[k].weather.temp != null ? entries[k].weather.temp : null);
   if (statPeriod === 'week' || statPeriod === 'month') {
-    const days = statPeriod === 'week'
-      ? [...Array(7)].map((_, i) => shiftKey(weekStart(), i))
-      : [...Array(new Date(...calMonth.split('-').map(Number), 0).getDate())].map((_, i) => `${calMonth}-${pad(i + 1)}`);
-    const data = days.map((k, i) => ({ v: tempOf(k), label: statPeriod === 'week' ? weekdayFmt.format(parseKey(k)).slice(0, 3) : (i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : ''), name: shortDate(k) }));
+    const days = statDays();
+    const data = days.map((k, i) => ({ v: tempOf(k), label: dayLabel(k, i), name: shortDate(k) }));
     $('temp-title').textContent = 'Temperatur per dag';
     renderTempDays(data);
     return;
@@ -3329,10 +3781,7 @@ function renderTempTrend() {
 
 // Månaderna i diagrammet: senaste tolv, årets tolv eller alla sedan första inlägget
 function trendMonths() {
-  if (statPeriod === 'year') {
-    const y = calMonth.slice(0, 4);
-    return [...Array(12)].map((_, i) => `${y}-${pad(i + 1)}`);
-  }
+  if (statPeriod === 'year') return statMonths();
   if (statPeriod === 'all') {
     const first = Object.keys(entries).sort()[0];
     const end = todayKey().slice(0, 7);
@@ -3342,30 +3791,24 @@ function trendMonths() {
     return out;
   }
   const out = [];
-  for (let i = 11; i >= 0; i--) out.push(shiftYm(calMonth, -i));
+  for (let i = 11; i >= 0; i--) out.push(shiftYm(todayKey().slice(0, 7), -i));
   return out;
 }
 
 // Staplarna i diagrammet: dagar för Vecka och Månad, månader för År och Totalt
 let trendItems = {};
 let trendCur = '';
+// Veckodagen under veckans staplar, annars datumet under den första och var femte dag
+function dayLabel(k, i) {
+  if (statPeriod === 'week') return weekdayFmt.format(parseKey(k)).slice(0, 3);
+  const d = parseKey(k).getDate();
+  return i === 0 || d % 5 === 0 ? String(d) : '';
+}
 function trendBuckets() {
-  if (statPeriod === 'week') {
-    return [...Array(7)].map((_, i) => {
-      const k = shiftKey(weekStart(), i);
+  if (statPeriod === 'week' || statPeriod === 'month') {
+    return statDays().map((k, i) => {
       const e = entries[k];
-      const label = weekdayFmt.format(parseKey(k)).slice(0, 3);
-      return { id: k, ms: e && e.mood ? [e.mood] : [], label, name: shortDate(k), day: true };
-    });
-  }
-  if (statPeriod === 'month') {
-    const [y, m] = calMonth.split('-').map(Number);
-    return [...Array(new Date(y, m, 0).getDate())].map((_, i) => {
-      const k = `${calMonth}-${pad(i + 1)}`;
-      const e = entries[k];
-      // Datum under den första och var femte dag, annars blir det trångt
-      const label = i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : '';
-      return { id: k, ms: e && e.mood ? [e.mood] : [], label, name: shortDate(k), day: true, future: k > todayKey() };
+      return { id: k, ms: e && e.mood ? [e.mood] : [], label: dayLabel(k, i), name: shortDate(k), day: true, future: k > todayKey() };
     });
   }
   if (statPeriod === 'all') {
@@ -3382,13 +3825,11 @@ function trendBuckets() {
 }
 
 function renderTrend() {
-  $('trend-title').textContent = statPeriod === 'year' ? `Snitthumör per månad ${calMonth.slice(0, 4)}`
-    : statPeriod === 'all' ? 'Snitthumör per år'
-      : statPeriod === 'week' ? 'Humör per dag, senaste veckan'
-        : `Humör per dag, ${monthFmt.format(parseKey(calMonth + '-01'))}`;
+  $('trend-title').textContent = statPeriod === 'all' ? 'Snitthumör per år'
+    : `${statPeriod === 'year' ? 'Snitthumör per månad' : 'Humör per dag'}, ${selLabel(statPeriod, statSel[statPeriod]).toLowerCase()}`;
   const data = trendBuckets().map((d) => ({ ...d, avg: d.ms.length ? avg(d.ms) : null }));
   trendItems = Object.fromEntries(data.map((d) => [d.id, d]));
-  trendCur = statPeriod === 'week' || statPeriod === 'month' ? todayKey() : statPeriod === 'all' ? todayKey().slice(0, 4) : calMonth;
+  trendCur = statPeriod === 'week' || statPeriod === 'month' ? todayKey() : statPeriod === 'all' ? todayKey().slice(0, 4) : todayKey().slice(0, 7);
   const n = data.length;
   // Staplar för alla perioder, Totalt har ett år per stapel
   const bars = true;
@@ -3459,17 +3900,83 @@ function choosePeriod(p) {
   renderStats();
 }
 
-document.querySelectorAll('#stat-period .pill').forEach((b) => {
-  b.addEventListener('click', () => choosePeriod(b.dataset.period));
+// Perioden väljs i en meny som fälls ut, som Märk dagen
+function periodMenu(open) {
+  $('stat-period').hidden = !open;
+  $('period-btn').setAttribute('aria-expanded', String(open));
+  if (open) {
+    $('stat-period').querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+    const menu = $('stat-period');
+    menu.classList.remove('up');
+    menu.scrollIntoView({ block: 'nearest' });
+    // Rullar sidan inte tillräckligt fälls menyn ut uppåt i stället
+    const nav = document.querySelector('nav');
+    if (menu.getBoundingClientRect().bottom > (nav ? nav.getBoundingClientRect().top : innerHeight) - 8) menu.classList.add('up');
+  }
+}
+$('period-btn').addEventListener('click', () => periodMenu($('stat-period').hidden));
+document.addEventListener('click', (ev) => {
+  if (!$('stat-period').hidden && !ev.target.closest('#period-pick')) periodMenu(false);
 });
-$('stat-period').addEventListener('keydown', (ev) => {
-  const order = ['week', 'month', 'year', 'all'];
-  const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
-  if (!step) return;
-  ev.preventDefault();
-  const next = order[(order.indexOf(statPeriod) + step + order.length) % order.length];
-  choosePeriod(next);
-  document.querySelector(`#stat-period [data-period="${next}"]`).focus();
+document.querySelectorAll('#stat-period .pill').forEach((b) => {
+  b.addEventListener('click', () => {
+    choosePeriod(b.dataset.period);
+    periodMenu(false);
+    $('period-btn').focus();
+  });
+});
+// Andra menyn: vilken vecka, månad eller år, eller det senaste
+function rangeMenu(open) {
+  const menu = $('stat-range');
+  menu.hidden = !open;
+  $('range-btn').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  menu.classList.remove('up');
+  menu.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+  menu.scrollIntoView({ block: 'nearest' });
+  const nav = document.querySelector('nav');
+  if (menu.getBoundingClientRect().bottom > (nav ? nav.getBoundingClientRect().top : innerHeight) - 8) menu.classList.add('up');
+}
+$('range-btn').addEventListener('click', () => rangeMenu($('stat-range').hidden));
+document.addEventListener('click', (ev) => {
+  if (!$('stat-range').hidden && !ev.target.closest('#range-pick')) rangeMenu(false);
+});
+$('stat-range').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-sel]');
+  if (!b) return;
+  statSel[statPeriod] = b.dataset.sel;
+  try { localStorage.setItem(SEL_KEY, JSON.stringify(statSel)); } catch {}
+  rangeMenu(false);
+  renderStats();
+  $('range-btn').focus();
+});
+$('range-pick').addEventListener('keydown', (ev) => {
+  if ($('stat-range').hidden) return;
+  if (ev.key === 'Escape') {
+    ev.stopPropagation();
+    rangeMenu(false);
+    $('range-btn').focus();
+  }
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    ev.preventDefault();
+    const items = [...$('stat-range').querySelectorAll('.pill')];
+    const i = items.indexOf(document.activeElement);
+    items[(i + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+  }
+});
+$('period-pick').addEventListener('keydown', (ev) => {
+  if ($('stat-period').hidden) return;
+  if (ev.key === 'Escape') {
+    ev.stopPropagation();
+    periodMenu(false);
+    $('period-btn').focus();
+  }
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    ev.preventDefault();
+    const items = [...$('stat-period').querySelectorAll('.pill')];
+    const i = items.indexOf(document.activeElement);
+    items[(i + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+  }
 });
 
 function trendRead(id) {
@@ -3497,7 +4004,7 @@ $('trend').addEventListener('focusin', (ev) => {
 /* Flöde, statistik eller underhållning under kalendern */
 
 const PANEL_KEY = 'dagbok.kalenderpanel';
-const PANELS = [['feed', 'seg-feed', 'feed-panel'], ['stats', 'seg-stats', 'month-stats'], ['media', 'seg-media', 'media-panel']];
+const PANELS = [['feed', 'seg-feed', 'feed-panel'], ['media', 'seg-media', 'media-panel'], ['stats', 'seg-stats', 'month-stats']];
 let calPanel = 'feed';
 try {
   const saved = localStorage.getItem(PANEL_KEY);
@@ -3702,6 +4209,7 @@ $('cal-grid').addEventListener('click', (ev) => {
   openReader(btn.dataset.key);
 });
 $('reader-close').addEventListener('click', closeReader);
+$('reader-track').addEventListener('click', (ev) => { if (ev.target.closest('.reader-x')) closeReader(); });
 $('reader-prev').addEventListener('click', () => stepReader(-1));
 $('reader-next').addEventListener('click', () => stepReader(1));
 $('reader-track').addEventListener('scroll', onReaderScroll);
@@ -4149,5 +4657,16 @@ route();
 loadPhotos().catch(() => {});
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    // Leta efter en ny version varje gång appen kommer fram igen
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+  // När en ny version har tagit över laddas sidan om en gång, så att den syns direkt
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;
+    reloaded = true;
+    location.reload();
+  });
 }
