@@ -5272,35 +5272,26 @@ const LOOKUP = {
   serie: { media: 'tvShow', entity: 'tvSeason' },
   bok: { media: 'ebook', entity: 'ebook' },
 };
-// Film söks i Wikipedia och serier i TVmaze, böcker i iTunes. Inget av dem kräver konto.
-async function wikiFilms(q, lang) {
+// Film och serier söks i Wikipedia, böcker i iTunes. Inget av dem kräver konto.
+const WIKI_KIND = {
+  film: { sv: 'film', en: 'film', match: /film/i },
+  serie: { sv: 'tv-serie', en: 'TV series', match: /serie|series|tv-program|miniserie|sitcom/i },
+};
+async function wikiSearch(q, lang, kind) {
+  const k = WIKI_KIND[kind];
   const url = `https://${lang}.wikipedia.org/w/api.php?${new URLSearchParams({
-    action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: `${q} film`, gsrlimit: '10',
+    action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: `${q} ${k[lang]}`, gsrlimit: '10',
     prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: '500', pilicense: 'any',
   })}`;
   const r = await fetch(url);
   if (!r.ok) throw new Error(String(r.status));
   const pages = Object.values(((await r.json()).query || {}).pages || {}).sort((a, b) => a.index - b.index);
-  return pages.filter((p) => p.thumbnail && /film/i.test(`${p.description || ''} ${p.title}`)).map((p) => {
-    const year = ((p.description || '').match(/\b(19|20)\d\d\b/) || (p.title.match(/\b(19|20)\d\d\b/)) || [''])[0];
-    return {
-      title: p.title.replace(/\s*\([^)]*\)\s*$/, ''),
-      year,
-      extra: '',
-      thumb: p.thumbnail.source,
-      big: p.thumbnail.source,
-    };
-  });
-}
-async function tvmazeShows(q) {
-  const r = await fetch(`https://api.tvmaze.com/search/shows?${new URLSearchParams({ q })}`);
-  if (!r.ok) throw new Error(String(r.status));
-  return (await r.json()).map((x) => x.show).filter((s) => s && s.image).map((s) => ({
-    title: s.name,
-    year: (s.premiered || '').slice(0, 4),
-    extra: (s.network && s.network.name) || (s.webChannel && s.webChannel.name) || '',
-    thumb: s.image.medium,
-    big: s.image.original || s.image.medium,
+  return pages.filter((p) => p.thumbnail && k.match.test(`${p.description || ''} ${p.title}`)).map((p) => ({
+    title: p.title.replace(/\s*\([^)]*\)\s*$/, ''),
+    year: ((p.description || '').match(/\b(19|20)\d\d\b/) || p.title.match(/\b(19|20)\d\d\b/) || [''])[0],
+    extra: '',
+    thumb: p.thumbnail.source,
+    big: p.thumbnail.source,
   }));
 }
 let lookupTimer = 0;
@@ -5331,8 +5322,8 @@ async function lookupRun(q, kind) {
   if (kind !== 'bok') {
     let hits;
     try {
-      hits = kind === 'serie' ? await tvmazeShows(q) : await wikiFilms(q, 'sv');
-      if (kind === 'film' && !hits.length && seq === lookupSeq) hits = await wikiFilms(q, 'en');
+      hits = await wikiSearch(q, 'sv', kind);
+      if (!hits.length && seq === lookupSeq) hits = await wikiSearch(q, 'en', kind);
     } catch {
       return;
     }
