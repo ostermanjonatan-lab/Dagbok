@@ -1239,6 +1239,7 @@ $('film-kind').addEventListener('click', (ev) => {
   film.kind = b.dataset.kind;
   renderKind();
   filmChanged();
+  if (document.activeElement === $('film-title')) lookupSoon();
 });
 $('film-done').addEventListener('click', closeFilm);
 $('film-close').addEventListener('click', closeFilm);
@@ -1283,6 +1284,7 @@ $('film-title').addEventListener('input', (ev) => {
   film.title = ev.target.value;
   syncFilmClear();
   filmChanged();
+  lookupSoon();
 });
 $('film-title').addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter') {
@@ -1293,15 +1295,86 @@ $('film-title').addEventListener('keydown', (ev) => {
 $('film-cover').addEventListener('click', () => {
   if (canUploadCover() && !coverUploading) $('film-file').click();
 });
-$('film-file').addEventListener('change', async (ev) => {
+$('film-file').addEventListener('change', (ev) => {
   const file = ev.target.files[0];
   ev.target.value = '';
-  if (!file) return;
+  if (file) saveCover(file);
+});
+// Sök omslag och titel i iTunes medan man skriver. Film, serie och bok, ingen nyckel behövs.
+const LOOKUP = {
+  film: { media: 'movie', entity: 'movie' },
+  serie: { media: 'tvShow', entity: 'tvSeason' },
+  bok: { media: 'ebook', entity: 'ebook' },
+};
+let lookupTimer = 0;
+let lookupSeq = 0;
+let lookupHits = [];
+function itunes(params) {
+  const url = `https://itunes.apple.com/search?${new URLSearchParams({ country: 'se', limit: '15', ...params })}`;
+  // Vanlig hämtning först, annars som skript med svar till en funktion
+  return fetch(url).then((r) => (r.ok ? r.json() : Promise.reject())).catch(() => new Promise((resolve, reject) => {
+    const cb = `itunes${Date.now()}${Math.floor(Math.random() * 1e4)}`;
+    const s = document.createElement('script');
+    const done = () => { delete window[cb]; s.remove(); };
+    window[cb] = (data) => { done(); resolve(data); };
+    s.onerror = () => { done(); reject(); };
+    s.src = `${url}&callback=${cb}`;
+    document.head.append(s);
+    setTimeout(() => { if (window[cb]) { done(); reject(); } }, 8000);
+  }));
+}
+function lookupHide() {
+  lookupHits = [];
+  $('lookup').hidden = true;
+  $('lookup').innerHTML = '';
+}
+async function lookupRun(q, kind) {
+  const seq = ++lookupSeq;
+  let data;
+  try {
+    data = await itunes({ term: q, ...LOOKUP[kind] });
+  } catch {
+    return;
+  }
+  if (seq !== lookupSeq || film.kind !== kind) return;
+  const seen = new Set();
+  lookupHits = (data.results || []).map((r) => {
+    const title = kind === 'serie' ? r.artistName : r.trackName || r.collectionName;
+    const art = r.artworkUrl100 || r.artworkUrl60;
+    return title && art ? {
+      title,
+      year: (r.releaseDate || '').slice(0, 4),
+      extra: kind === 'bok' ? r.artistName : kind === 'film' ? r.primaryGenreName : '',
+      thumb: art,
+      big: art.replace(/\/\d+x\d+bb\./, '/600x600bb.'),
+    } : null;
+  }).filter((h) => h && !seen.has(h.title.toLowerCase()) && seen.add(h.title.toLowerCase())).slice(0, 5);
+  if (!lookupHits.length) {
+    lookupHide();
+    return;
+  }
+  $('lookup').innerHTML = lookupHits.map((h, i) => `<button type="button" role="option" data-hit="${i}">
+    <img src="${escapeHtml(h.thumb)}" alt="" loading="lazy"><span class="lk-text"><span class="lk-title">${escapeHtml(h.title)}</span>
+    <span class="lk-meta">${escapeHtml([h.year, h.extra].filter(Boolean).join(', '))}</span></span></button>`).join('');
+  $('lookup').hidden = false;
+}
+function lookupSoon() {
+  clearTimeout(lookupTimer);
+  const q = $('film-title').value.trim();
+  if (q.length < 2 || !LOOKUP[film.kind] || !navigator.onLine) {
+    lookupSeq++;
+    lookupHide();
+    return;
+  }
+  lookupTimer = setTimeout(() => lookupRun(q, film.kind), 350);
+}
+// Sparar en bild som omslag, från filväljaren eller från en träff
+async function saveCover(blob) {
   const key = shelfId || current;
   coverUploading = true;
   renderFilmCover();
   try {
-    const res = await uploadCover(await shrink(file));
+    const res = await uploadCover(await shrink(blob));
     if (key === (shelfId || current)) {
       const old = film.cover;
       film.cover = res.id;
@@ -1316,7 +1389,30 @@ $('film-file').addEventListener('change', async (ev) => {
   coverUploading = false;
   renderFilmCover();
   syncFilmClear();
+}
+$('lookup').addEventListener('pointerdown', (ev) => ev.preventDefault());
+$('lookup').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-hit]');
+  const h = b && lookupHits[Number(b.dataset.hit)];
+  if (!h) return;
+  lookupSeq++;
+  lookupHide();
+  film.title = h.title;
+  $('film-title').value = h.title;
+  syncFilmClear();
+  filmChanged();
+  buzz(6);
+  try {
+    const r = await fetch(h.big);
+    if (!r.ok) throw new Error();
+    await saveCover(await r.blob());
+  } catch {
+    coverUploading = false;
+    renderFilmCover();
+  }
 });
+$('film-title').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('film-title')) lookupHide(); }, 150));
+filmDialog.addEventListener('close', lookupHide);
 $('film-clear').addEventListener('click', () => {
   if (film.cover) removeAsset(film.cover);
   film = { ...EMPTY_FILM, kind: film.kind };
