@@ -5270,19 +5270,17 @@ $('film-file').addEventListener('change', (ev) => {
   if (file) saveCover(file);
 });
 // Sök omslag och titel medan man skriver
-const LOOKUP = {
-  film: { media: 'movie', entity: 'movie' },
-  serie: { media: 'tvShow', entity: 'tvSeason' },
-  bok: { media: 'ebook', entity: 'ebook' },
-};
-// Film och serier söks i Wikipedia, böcker i iTunes. Inget av dem kräver konto.
-// Beskrivningen ska säga att artikeln är en film eller serie, inte en person eller ett ämne
+// All underhållning söks i Wikipedia, utan konto eller nyckel
+// Beskrivningen ska säga att artikeln är rätt sorts verk, inte en person eller ett ämne
+const PEOPLE = /skådespelare|skådespelerska|actor|actress|regissör|director|producent|producer|manusförfatt|screenwriter|fotograf|kompositör|composer|musiker|singer|sångare|född|born|lista över|list of|filmografi|filmography|bibliografi|bibliography|bolag|company|studio|festival|utmärkelse|award/i;
 const WIKI_KIND = {
-  film: { sv: 'film', en: 'film', match: /(^|[^\p{L}])\p{L}*film(?!\p{L})/iu, title: /\((\d{4} )?film/i },
-  serie: { sv: 'tv-serie', en: 'TV series', match: /(tv-serie|tv-?serie|miniserie|dramaserie|komediserie|television series|tv series|miniseries|sitcom|web series|animated series)(?!\p{L})/iu, title: /\((tv-serie|tv series|miniseries)/i },
+  film: { sv: 'film', en: 'film', match: /(^|[^\p{L}])\p{L}*film(?!\p{L})/iu, title: /\((\d{4} )?film/i, not: PEOPLE },
+  serie: { sv: 'tv-serie', en: 'TV series', match: /(tv-serie|tv-?serie|miniserie|dramaserie|komediserie|television series|tv series|miniseries|sitcom|web series|animated series)(?!\p{L})/iu, title: /\((tv-serie|tv series|miniseries)/i, not: PEOPLE },
+  bok: { sv: 'roman', en: 'novel', match: /(^|[^\p{L}])\p{L}*(roman|bok|novell|diktsamling|novel|novella|book|memoir|biografi|biography|manga)(?!\p{L})/iu, title: /\((roman|bok|novel|book)/i, not: /född|born|lista över|list of|bibliografi|bibliography|förlag|publisher|serie av|series of|film|tv-serie/i },
+  spel: { sv: 'spel', en: 'video game', match: /(^|[^\p{L}])\p{L}*(spel|game)(?!\p{L})/iu, title: /\((datorspel|tv-spel|spel|video game|game)/i, not: /spelare|player|skådespel|utvecklare|developer|född|born|lista över|list of|bolag|company|studio|konsol|console|motor|engine/i },
+  forestallning: { sv: '', en: '', match: /(^|[^\p{L}])\p{L}*(pjäs|skådespel|musikal|opera|operett|balett|revy|show|föreställning|konsertturné|turné|play|musical|ballet|revue|stand-up|tour)(?!\p{L})/iu, title: /\((pjäs|musikal|opera|play|musical|show)/i, not: /född|born|skådespelare|actor|actress|sångare|singer|lista över|list of|tv-serie|television series|film|programledare|presenter/i },
 };
-const WIKI_NOT = /skådespel|actor|actress|regissör|director|producent|producer|manusförfatt|screenwriter|writer|fotograf|kompositör|composer|musiker|singer|sångare|artist|född|born|person|lista över|list of|filmografi|filmography|bolag|company|studio|festival|pris|award/i;
-const wikiIsKind = (p, k) => !WIKI_NOT.test(`${p.description || ''} ${p.title}`) && (k.match.test(p.description || '') || k.title.test(p.title));
+const wikiIsKind = (p, k) => !k.not.test(`${p.description || ''} ${p.title}`) && (k.match.test(p.description || '') || k.title.test(p.title));
 // Tal skrivs som siffror när titlar jämförs, så att "part 2" hittar "Part Two" och "del två"
 const NUM_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, ett: 1, en: 1, två: 2, tre: 3, fyra: 4, fem: 5, sex: 6, sju: 7, åtta: 8, nio: 9, tio: 10, ii: 2, iii: 3, iv: 4 };
 const wikiTokens = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).map((w) => String(NUM_WORDS[w] || w));
@@ -5305,7 +5303,7 @@ async function wikiSearch(q, kind) {
   const jobs = [];
   for (const lang of ['sv', 'en']) {
     const variants = [...new Set([q, spelled(lang === 'en' ? EN_NUM : SV_NUM)])];
-    for (const v of variants) jobs.push(wikiQuery(lang, { generator: 'search', gsrsearch: `${v} ${k[lang]}`, gsrlimit: '10' }));
+    for (const v of variants) jobs.push(wikiQuery(lang, { generator: 'search', gsrsearch: `${v} ${k[lang]}`.trim(), gsrlimit: '10' }));
     jobs.push(wikiQuery(lang, { generator: 'prefixsearch', gpssearch: q, gpslimit: '10' }));
   }
   const lists = await Promise.all(jobs.map((j) => j.catch(() => [])));
@@ -5336,20 +5334,6 @@ async function wikiSearch(q, kind) {
 let lookupTimer = 0;
 let lookupSeq = 0;
 let lookupHits = [];
-function itunes(params) {
-  const url = `https://itunes.apple.com/search?${new URLSearchParams({ country: 'se', limit: '15', ...params })}`;
-  // Vanlig hämtning först, annars som skript med svar till en funktion
-  return fetch(url).then((r) => (r.ok ? r.json() : Promise.reject())).catch(() => new Promise((resolve, reject) => {
-    const cb = `itunes${Date.now()}${Math.floor(Math.random() * 1e4)}`;
-    const s = document.createElement('script');
-    const done = () => { delete window[cb]; s.remove(); };
-    window[cb] = (data) => { done(); resolve(data); };
-    s.onerror = () => { done(); reject(); };
-    s.src = `${url}&callback=${cb}`;
-    document.head.append(s);
-    setTimeout(() => { if (window[cb]) { done(); reject(); } }, 8000);
-  }));
-}
 function lookupHide() {
   lookupHits = [];
   $('lookup').hidden = true;
@@ -5357,37 +5341,14 @@ function lookupHide() {
 }
 async function lookupRun(q, kind) {
   const seq = ++lookupSeq;
-  let data;
-  if (kind !== 'bok') {
-    let hits;
-    try {
-      hits = await wikiSearch(q, kind);
-    } catch {
-      return;
-    }
-    if (seq !== lookupSeq || film.kind !== kind) return;
-    showHits(hits);
-    return;
-  }
+  let hits;
   try {
-    data = await itunes({ term: q, ...LOOKUP[kind] });
-    if (!(data.results || []).length && seq === lookupSeq) data = await itunes({ term: q, ...LOOKUP[kind], country: 'us' });
+    hits = await wikiSearch(q, kind);
   } catch {
     return;
   }
   if (seq !== lookupSeq || film.kind !== kind) return;
-  const seen = new Set();
-  showHits((data.results || []).map((r) => {
-    const title = kind === 'serie' ? r.artistName : r.trackName || r.collectionName;
-    const art = r.artworkUrl100 || r.artworkUrl60;
-    return title && art ? {
-      title,
-      year: (r.releaseDate || '').slice(0, 4),
-      extra: kind === 'bok' ? r.artistName : kind === 'film' ? r.primaryGenreName : '',
-      thumb: art,
-      big: art.replace(/\/\d+x\d+bb\./, '/600x600bb.'),
-    } : null;
-  }).filter((h) => h && !seen.has(h.title.toLowerCase()) && seen.add(h.title.toLowerCase())));
+  showHits(hits);
 }
 function showHits(hits) {
   lookupHits = hits.slice(0, 5);
@@ -5403,7 +5364,7 @@ function showHits(hits) {
 function lookupSoon() {
   clearTimeout(lookupTimer);
   const q = $('film-title').value.trim();
-  if (q.length < 2 || !LOOKUP[film.kind] || !navigator.onLine) {
+  if (q.length < 2 || !WIKI_KIND[film.kind] || !navigator.onLine) {
     lookupSeq++;
     lookupHide();
     return;
