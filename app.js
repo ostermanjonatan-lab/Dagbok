@@ -1373,6 +1373,33 @@ const LOOKUP = {
   serie: { media: 'tvShow', entity: 'tvSeason' },
   bok: { media: 'ebook', entity: 'ebook' },
 };
+// TMDB för film och serier när det finns en nyckel, annars iTunes. Nyckeln sparas bara här.
+const TMDB_KEY = 'dagbok.tmdb';
+let tmdbKey = '';
+try { tmdbKey = localStorage.getItem(TMDB_KEY) || ''; } catch {}
+$('set-tmdb').value = tmdbKey;
+$('set-tmdb').addEventListener('change', (ev) => {
+  tmdbKey = ev.target.value.trim();
+  ev.target.value = tmdbKey;
+  try {
+    if (tmdbKey) localStorage.setItem(TMDB_KEY, tmdbKey);
+    else localStorage.removeItem(TMDB_KEY);
+  } catch {}
+});
+async function tmdbSearch(q, kind) {
+  const type = kind === 'serie' ? 'tv' : 'movie';
+  const url = `https://api.themoviedb.org/3/search/${type}?${new URLSearchParams({ api_key: tmdbKey, query: q, language: 'sv-SE', include_adult: 'false' })}`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(String(r.status));
+  const data = await r.json();
+  return (data.results || []).filter((x) => x.poster_path).map((x) => ({
+    title: x.title || x.name,
+    year: (x.release_date || x.first_air_date || '').slice(0, 4),
+    extra: x.original_title && x.original_title !== x.title ? x.original_title : x.original_name && x.original_name !== x.name ? x.original_name : '',
+    thumb: `https://image.tmdb.org/t/p/w92${x.poster_path}`,
+    big: `https://image.tmdb.org/t/p/w500${x.poster_path}`,
+  }));
+}
 let lookupTimer = 0;
 let lookupSeq = 0;
 let lookupHits = [];
@@ -1398,6 +1425,17 @@ function lookupHide() {
 async function lookupRun(q, kind) {
   const seq = ++lookupSeq;
   let data;
+  if (tmdbKey && kind !== 'bok') {
+    let hits;
+    try {
+      hits = await tmdbSearch(q, kind);
+    } catch {
+      return;
+    }
+    if (seq !== lookupSeq || film.kind !== kind) return;
+    showHits(hits);
+    return;
+  }
   try {
     data = await itunes({ term: q, ...LOOKUP[kind] });
     // Svenska butiken saknar ofta film och serier, då söks den amerikanska
@@ -1407,7 +1445,7 @@ async function lookupRun(q, kind) {
   }
   if (seq !== lookupSeq || film.kind !== kind) return;
   const seen = new Set();
-  lookupHits = (data.results || []).map((r) => {
+  showHits((data.results || []).map((r) => {
     const title = kind === 'serie' ? r.artistName : r.trackName || r.collectionName;
     const art = r.artworkUrl100 || r.artworkUrl60;
     return title && art ? {
@@ -1417,7 +1455,10 @@ async function lookupRun(q, kind) {
       thumb: art,
       big: art.replace(/\/\d+x\d+bb\./, '/600x600bb.'),
     } : null;
-  }).filter((h) => h && !seen.has(h.title.toLowerCase()) && seen.add(h.title.toLowerCase())).slice(0, 5);
+  }).filter((h) => h && !seen.has(h.title.toLowerCase()) && seen.add(h.title.toLowerCase())));
+}
+function showHits(hits) {
+  lookupHits = hits.slice(0, 5);
   if (!lookupHits.length) {
     lookupHide();
     return;
