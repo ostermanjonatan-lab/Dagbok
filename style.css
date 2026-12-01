@@ -1606,7 +1606,8 @@ body.sheet-open .nav .on:not(.main) svg { stroke-width: 1.6; }
 .rw-track [aria-selected="true"] { color: var(--accent); font-size: 26px; font-weight: 700; }
 /* Titeln ligger överst, recensionen fyller ut höjden bredvid omslaget */
 #film-review { width: 100%; height: 100%; min-height: 126px; resize: none; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
-.film-dialog #film-title { margin-bottom: 12px; }
+.film-dialog .title-wrap { margin-bottom: 12px; }
+.film-dialog #film-title { margin-bottom: 0; }
 .film { align-items: stretch; }
 #film-clear { margin-top: 6px; }
 .stars svg { width: 100%; height: 100%; fill: currentColor; display: block; }
@@ -1666,7 +1667,10 @@ body.sheet-open .nav .on:not(.main) svg { stroke-width: 1.6; }
 .film-list:not(:empty) + #film-add { margin-top: 8px; }
 .fs-kind { font-size: 12px; color: var(--muted); }
 /* Träffar från iTunes under titeln: omslag, titel och år */
-.lookup { display: flex; flex-direction: column; margin: 6px 0 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+/* Träffarna ligger ovanpå det under titeln, de flyttar inget */
+.title-wrap { position: relative; }
+.lookup { position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; right: 0; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 24px rgb(42 20 24 / .18); }
+.lookup[hidden] { display: none; }
 .lookup button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .lookup button:hover, .lookup button:focus-visible { background: color-mix(in srgb, var(--line) 55%, transparent); outline: none; }
 .lookup img { width: 34px; height: 50px; flex: none; border-radius: 3px; object-fit: cover; background: var(--line); }
