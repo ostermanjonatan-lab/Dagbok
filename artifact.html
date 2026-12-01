@@ -5280,22 +5280,55 @@ const WIKI_KIND = {
 };
 const WIKI_NOT = /skådespel|actor|actress|regissör|director|producent|producer|manusförfatt|screenwriter|writer|fotograf|kompositör|composer|musiker|singer|sångare|artist|född|born|person|lista över|list of|filmografi|filmography|bolag|company|studio|festival|pris|award/i;
 const wikiIsKind = (p, k) => !WIKI_NOT.test(`${p.description || ''} ${p.title}`) && (k.match.test(p.description || '') || k.title.test(p.title));
-async function wikiSearch(q, lang, kind) {
-  const k = WIKI_KIND[kind];
+// Tal skrivs som siffror när titlar jämförs, så att "part 2" hittar "Part Two" och "del två"
+const NUM_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, ett: 1, en: 1, två: 2, tre: 3, fyra: 4, fem: 5, sex: 6, sju: 7, åtta: 8, nio: 9, tio: 10, ii: 2, iii: 3, iv: 4 };
+const wikiTokens = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).map((w) => String(NUM_WORDS[w] || w));
+const EN_NUM = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+const SV_NUM = ['', 'ett', 'två', 'tre', 'fyra', 'fem', 'sex', 'sju', 'åtta', 'nio', 'tio'];
+async function wikiQuery(lang, gen) {
   const url = `https://${lang}.wikipedia.org/w/api.php?${new URLSearchParams({
-    action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: `${q} ${k[lang]}`, gsrlimit: '10',
+    action: 'query', format: 'json', origin: '*', ...gen,
     prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: '500', pilicense: 'any',
   })}`;
   const r = await fetch(url);
   if (!r.ok) throw new Error(String(r.status));
-  const pages = Object.values(((await r.json()).query || {}).pages || {}).sort((a, b) => a.index - b.index);
-  return pages.filter((p) => p.thumbnail && wikiIsKind(p, k)).map((p) => ({
-    title: p.title.replace(/\s*\([^)]*\)\s*$/, ''),
-    year: ((p.description || '').match(/\b(19|20)\d\d\b/) || p.title.match(/\b(19|20)\d\d\b/) || [''])[0],
-    extra: '',
-    thumb: p.thumbnail.source,
-    big: p.thumbnail.source,
-  }));
+  return Object.values(((await r.json()).query || {}).pages || {}).sort((a, b) => a.index - b.index);
+}
+// Svenska och engelska Wikipedia samtidigt, med vanlig sökning och sökning på titelns början.
+// Siffror prövas också utskrivna. Träffarna sorteras efter hur många av orden som finns i titeln.
+async function wikiSearch(q, kind) {
+  const k = WIKI_KIND[kind];
+  const spelled = (words) => q.replace(/\b([1-9]|10)\b/g, (d) => words[Number(d)]);
+  const jobs = [];
+  for (const lang of ['sv', 'en']) {
+    const variants = [...new Set([q, spelled(lang === 'en' ? EN_NUM : SV_NUM)])];
+    for (const v of variants) jobs.push(wikiQuery(lang, { generator: 'search', gsrsearch: `${v} ${k[lang]}`, gsrlimit: '10' }));
+    jobs.push(wikiQuery(lang, { generator: 'prefixsearch', gpssearch: q, gpslimit: '10' }));
+  }
+  const lists = await Promise.all(jobs.map((j) => j.catch(() => [])));
+  const want = wikiTokens(q);
+  const seen = new Set();
+  const hits = [];
+  lists.flat().forEach((p, order) => {
+    if (!p.thumbnail || !wikiIsKind(p, k) || seen.has(p.thumbnail.source)) return;
+    const title = p.title.replace(/\s*\([^)]*\)\s*$/, '');
+    const yr = ((p.description || '').match(/\b(19|20)\d\d\b/) || p.title.match(/\b(19|20)\d\d\b/) || [''])[0];
+    // Samma film från svenska och engelska Wikipedia visas en gång
+    const same = `${wikiTokens(title).join(' ')}|${yr}`;
+    if (seen.has(same)) return;
+    seen.add(p.thumbnail.source);
+    seen.add(same);
+    const have = new Set(wikiTokens(title));
+    const score = want.filter((w) => have.has(w)).length - (have.size > want.length ? 0.1 * (have.size - want.length) : 0);
+    hits.push({
+      order, score, title,
+      year: ((p.description || '').match(/\b(19|20)\d\d\b/) || p.title.match(/\b(19|20)\d\d\b/) || [''])[0],
+      extra: '',
+      thumb: p.thumbnail.source,
+      big: p.thumbnail.source,
+    });
+  });
+  return hits.sort((a, b) => b.score - a.score || a.order - b.order);
 }
 let lookupTimer = 0;
 let lookupSeq = 0;
@@ -5325,8 +5358,7 @@ async function lookupRun(q, kind) {
   if (kind !== 'bok') {
     let hits;
     try {
-      hits = await wikiSearch(q, 'sv', kind);
-      if (!hits.length && seq === lookupSeq) hits = await wikiSearch(q, 'en', kind);
+      hits = await wikiSearch(q, kind);
     } catch {
       return;
     }
