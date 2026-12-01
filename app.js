@@ -1367,37 +1367,41 @@ $('film-file').addEventListener('change', (ev) => {
   ev.target.value = '';
   if (file) saveCover(file);
 });
-// Sök omslag och titel i iTunes medan man skriver. Film, serie och bok, ingen nyckel behövs.
+// Sök omslag och titel medan man skriver
 const LOOKUP = {
   film: { media: 'movie', entity: 'movie' },
   serie: { media: 'tvShow', entity: 'tvSeason' },
   bok: { media: 'ebook', entity: 'ebook' },
 };
-// TMDB för film och serier när det finns en nyckel, annars iTunes. Nyckeln sparas bara här.
-const TMDB_KEY = 'dagbok.tmdb';
-let tmdbKey = '';
-try { tmdbKey = localStorage.getItem(TMDB_KEY) || ''; } catch {}
-$('set-tmdb').value = tmdbKey;
-$('set-tmdb').addEventListener('change', (ev) => {
-  tmdbKey = ev.target.value.trim();
-  ev.target.value = tmdbKey;
-  try {
-    if (tmdbKey) localStorage.setItem(TMDB_KEY, tmdbKey);
-    else localStorage.removeItem(TMDB_KEY);
-  } catch {}
-});
-async function tmdbSearch(q, kind) {
-  const type = kind === 'serie' ? 'tv' : 'movie';
-  const url = `https://api.themoviedb.org/3/search/${type}?${new URLSearchParams({ api_key: tmdbKey, query: q, language: 'sv-SE', include_adult: 'false' })}`;
+// Film söks i Wikipedia och serier i TVmaze, böcker i iTunes. Inget av dem kräver konto.
+async function wikiFilms(q, lang) {
+  const url = `https://${lang}.wikipedia.org/w/api.php?${new URLSearchParams({
+    action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: `${q} film`, gsrlimit: '10',
+    prop: 'pageimages|description', piprop: 'thumbnail', pithumbsize: '500', pilicense: 'any',
+  })}`;
   const r = await fetch(url);
   if (!r.ok) throw new Error(String(r.status));
-  const data = await r.json();
-  return (data.results || []).filter((x) => x.poster_path).map((x) => ({
-    title: x.title || x.name,
-    year: (x.release_date || x.first_air_date || '').slice(0, 4),
-    extra: x.original_title && x.original_title !== x.title ? x.original_title : x.original_name && x.original_name !== x.name ? x.original_name : '',
-    thumb: `https://image.tmdb.org/t/p/w92${x.poster_path}`,
-    big: `https://image.tmdb.org/t/p/w500${x.poster_path}`,
+  const pages = Object.values(((await r.json()).query || {}).pages || {}).sort((a, b) => a.index - b.index);
+  return pages.filter((p) => p.thumbnail && /film/i.test(`${p.description || ''} ${p.title}`)).map((p) => {
+    const year = ((p.description || '').match(/\b(19|20)\d\d\b/) || (p.title.match(/\b(19|20)\d\d\b/)) || [''])[0];
+    return {
+      title: p.title.replace(/\s*\([^)]*\)\s*$/, ''),
+      year,
+      extra: '',
+      thumb: p.thumbnail.source,
+      big: p.thumbnail.source,
+    };
+  });
+}
+async function tvmazeShows(q) {
+  const r = await fetch(`https://api.tvmaze.com/search/shows?${new URLSearchParams({ q })}`);
+  if (!r.ok) throw new Error(String(r.status));
+  return (await r.json()).map((x) => x.show).filter((s) => s && s.image).map((s) => ({
+    title: s.name,
+    year: (s.premiered || '').slice(0, 4),
+    extra: (s.network && s.network.name) || (s.webChannel && s.webChannel.name) || '',
+    thumb: s.image.medium,
+    big: s.image.original || s.image.medium,
   }));
 }
 let lookupTimer = 0;
@@ -1425,10 +1429,11 @@ function lookupHide() {
 async function lookupRun(q, kind) {
   const seq = ++lookupSeq;
   let data;
-  if (tmdbKey && kind !== 'bok') {
+  if (kind !== 'bok') {
     let hits;
     try {
-      hits = await tmdbSearch(q, kind);
+      hits = kind === 'serie' ? await tvmazeShows(q) : await wikiFilms(q, 'sv');
+      if (kind === 'film' && !hits.length && seq === lookupSeq) hits = await wikiFilms(q, 'en');
     } catch {
       return;
     }
@@ -1438,7 +1443,6 @@ async function lookupRun(q, kind) {
   }
   try {
     data = await itunes({ term: q, ...LOOKUP[kind] });
-    // Svenska butiken saknar ofta film och serier, då söks den amerikanska
     if (!(data.results || []).length && seq === lookupSeq) data = await itunes({ term: q, ...LOOKUP[kind], country: 'us' });
   } catch {
     return;

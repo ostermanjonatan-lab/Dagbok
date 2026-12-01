@@ -1666,11 +1666,6 @@ body.sheet-open .nav .on:not(.main) svg { stroke-width: 1.6; }
 .film-list:not(:empty) + #film-add { margin-top: 8px; }
 .fs-kind { font-size: 12px; color: var(--muted); }
 /* Träffar från iTunes under titeln: omslag, titel och år */
-/* Nyckeln till TMDB i inställningarna */
-.set-input { width: 100%; margin: 2px 0 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 15px; }
-.set-input:focus { outline: none; border-color: var(--muted); }
-#view-set .tmdb-note { font-size: 12px; }
-.set-t small { display: block; margin-top: 1px; font-size: 13px; color: var(--muted); }
 .lookup { display: flex; flex-direction: column; margin: 6px 0 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .lookup button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .lookup button:hover, .lookup button:focus-visible { background: color-mix(in srgb, var(--line) 55%, transparent); outline: none; }
