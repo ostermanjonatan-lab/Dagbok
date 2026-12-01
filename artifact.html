@@ -5273,10 +5273,13 @@ const LOOKUP = {
   bok: { media: 'ebook', entity: 'ebook' },
 };
 // Film och serier söks i Wikipedia, böcker i iTunes. Inget av dem kräver konto.
+// Beskrivningen ska säga att artikeln är en film eller serie, inte en person eller ett ämne
 const WIKI_KIND = {
-  film: { sv: 'film', en: 'film', match: /film/i },
-  serie: { sv: 'tv-serie', en: 'TV series', match: /serie|series|tv-program|miniserie|sitcom/i },
+  film: { sv: 'film', en: 'film', match: /(^|[^\p{L}])\p{L}*film(?!\p{L})/iu, title: /\((\d{4} )?film/i },
+  serie: { sv: 'tv-serie', en: 'TV series', match: /(tv-serie|tv-?serie|miniserie|dramaserie|komediserie|television series|tv series|miniseries|sitcom|web series|animated series)(?!\p{L})/iu, title: /\((tv-serie|tv series|miniseries)/i },
 };
+const WIKI_NOT = /skådespel|actor|actress|regissör|director|producent|producer|manusförfatt|screenwriter|writer|fotograf|kompositör|composer|musiker|singer|sångare|artist|född|born|person|lista över|list of|filmografi|filmography|bolag|company|studio|festival|pris|award/i;
+const wikiIsKind = (p, k) => !WIKI_NOT.test(`${p.description || ''} ${p.title}`) && (k.match.test(p.description || '') || k.title.test(p.title));
 async function wikiSearch(q, lang, kind) {
   const k = WIKI_KIND[kind];
   const url = `https://${lang}.wikipedia.org/w/api.php?${new URLSearchParams({
@@ -5286,7 +5289,7 @@ async function wikiSearch(q, lang, kind) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(String(r.status));
   const pages = Object.values(((await r.json()).query || {}).pages || {}).sort((a, b) => a.index - b.index);
-  return pages.filter((p) => p.thumbnail && k.match.test(`${p.description || ''} ${p.title}`)).map((p) => ({
+  return pages.filter((p) => p.thumbnail && wikiIsKind(p, k)).map((p) => ({
     title: p.title.replace(/\s*\([^)]*\)\s*$/, ''),
     year: ((p.description || '').match(/\b(19|20)\d\d\b/) || p.title.match(/\b(19|20)\d\d\b/) || [''])[0],
     extra: '',
