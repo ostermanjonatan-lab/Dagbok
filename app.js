@@ -1400,6 +1400,8 @@ async function lookupRun(q, kind) {
   let data;
   try {
     data = await itunes({ term: q, ...LOOKUP[kind] });
+    // Svenska butiken saknar ofta film och serier, då söks den amerikanska
+    if (!(data.results || []).length && seq === lookupSeq) data = await itunes({ term: q, ...LOOKUP[kind], country: 'us' });
   } catch {
     return;
   }
