@@ -2572,6 +2572,11 @@ button.pf-s { padding: 0; border: 0; background: none; font: inherit; color: inh
 .post .media.n4 { flex-direction: column; flex-wrap: nowrap; }
 .post .media.n4::after { content: none; }
 .post .media .mrow { display: flex; gap: inherit; align-items: flex-start; }
+/* Två eller tre bilder delar en rad som fylls ut, lika höga */
+.post .media.n2, .post .media.n3 { flex-wrap: nowrap; aspect-ratio: auto; }
+.post .media.n2::after, .post .media.n3::after { content: none; }
+.post .media.n3 > :first-child { grid-row: auto; }
+.post .media .mrow > button, .post .media.n2 > button, .post .media.n3 > button { flex: var(--r) 1 0; max-width: calc(var(--r) * 165px); }
 .post .media.n1 button { flex: none; width: fit-content; max-width: 100%; }
 .post .media.n1 img { width: auto; height: auto; max-width: 220px; max-height: 220px; }
 /* Raden under texten har samma typsnitt som texten, i blyertsgrått */
