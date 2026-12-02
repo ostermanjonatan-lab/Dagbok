@@ -2164,6 +2164,12 @@ function escapeHtml(s) {
 /* Flöde: varje dag som ett inlägg med datum, väder, text och stora bilder */
 
 
+// Bildens form styr hur stor del av raden den får, så att raderna fylls jämnt
+document.addEventListener('load', (ev) => {
+  const img = ev.target;
+  if (img.tagName !== 'IMG' || !img.naturalHeight || !img.closest('.post .media')) return;
+  img.parentElement.style.setProperty('--r', (img.naturalWidth / img.naturalHeight).toFixed(3));
+}, true);
 function postMedia(list) {
   if (!list || !list.length) return '';
   const shown = list.slice(0, 4);
