@@ -2577,6 +2577,8 @@ button.pf-s { padding: 0; border: 0; background: none; font: inherit; color: inh
 .post .media.n2::after, .post .media.n3::after { content: none; }
 .post .media.n3 > :first-child { grid-row: auto; }
 .post .media .mrow > button, .post .media.n2 > button, .post .media.n3 > button { flex: var(--r) 1 0; max-width: calc(var(--r) * 165px); }
+/* Den ensamma bilden nere får samma höjd som raden ovanför */
+.post .media.n3x .mrow + .mrow > button:only-child { flex: none; width: calc(var(--r) * 125px); max-width: 100%; }
 .post .media.n1 button { flex: none; width: fit-content; max-width: 100%; }
 .post .media.n1 img { width: auto; height: auto; max-width: 220px; max-height: 220px; }
 /* Raden under texten har samma typsnitt som texten, i blyertsgrått */
@@ -5908,6 +5910,10 @@ function postMedia(list) {
       <img src="${escapeHtml(photoUrl(id))}" data-id="${escapeHtml(id)}" alt="" loading="lazy">${
       i === 3 && extra > 0 ? `<span class="extra">+${extra}</span>` : ''}</button>`;
   // Fyra bilder ligger två och två, med resten som +antal på den nere till höger
+  // Tre bilder: två uppe och en nere
+  if (shown.length === 3) {
+    return `<div class="media n4 n3x"><div class="mrow">${one(shown[0], 0)}${one(shown[1], 1)}</div><div class="mrow">${one(shown[2], 2)}</div></div>`;
+  }
   if (shown.length === 4) {
     return `<div class="media n4"><div class="mrow">${one(shown[0], 0)}${one(shown[1], 1)}</div><div class="mrow">${one(shown[2], 2)}${one(shown[3], 3)}</div></div>`;
   }

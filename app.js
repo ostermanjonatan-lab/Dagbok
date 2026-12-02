@@ -2178,6 +2178,10 @@ function postMedia(list) {
       <img src="${escapeHtml(photoUrl(id))}" data-id="${escapeHtml(id)}" alt="" loading="lazy">${
       i === 3 && extra > 0 ? `<span class="extra">+${extra}</span>` : ''}</button>`;
   // Fyra bilder ligger två och två, med resten som +antal på den nere till höger
+  // Tre bilder: två uppe och en nere
+  if (shown.length === 3) {
+    return `<div class="media n4 n3x"><div class="mrow">${one(shown[0], 0)}${one(shown[1], 1)}</div><div class="mrow">${one(shown[2], 2)}</div></div>`;
+  }
   if (shown.length === 4) {
     return `<div class="media n4"><div class="mrow">${one(shown[0], 0)}${one(shown[1], 1)}</div><div class="mrow">${one(shown[2], 2)}${one(shown[3], 3)}</div></div>`;
   }
