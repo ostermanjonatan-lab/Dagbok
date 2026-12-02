@@ -2612,10 +2612,12 @@ button.pf-s { padding: 0; border: 0; background: none; font: inherit; color: inh
 .post .media button:nth-child(4n + 4) { rotate: -.5deg; }
 .post .media img { border-radius: 0; background: var(--line); }
 .post .media .extra { inset: 5px; }
-/* En ensam bild visas hel i sin egen form, stående bilder står och inget klipps bort */
-.post .media.n1 { display: flex; justify-content: flex-start; aspect-ratio: auto; }
-.post .media.n1 button { display: block; flex: none; width: fit-content; height: auto; aspect-ratio: auto; max-width: 100%; }
-.post .media.n1 img { width: auto; height: auto; max-width: 220px; max-height: 220px; object-fit: contain; }
+/* Bilderna visas hela i sin egen form, stående bilder står och inget klipps bort.
+   En ensam bild är lite större, flera ligger bredvid varandra. */
+.post .media, .post .media:last-child { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-start; aspect-ratio: auto; }
+.post .media button { display: block; flex: none; width: fit-content; height: auto; aspect-ratio: auto; max-width: 100%; }
+.post .media img { width: auto; height: auto; max-width: 130px; max-height: 130px; object-fit: contain; }
+.post .media.n1 img { max-width: 220px; max-height: 220px; }
 /* Raden under texten har samma typsnitt som texten, i blyertsgrått */
 .pf-v, .post .pf-s .avatar { font-family: var(--sans); font-weight: 500; color: var(--pencil); }
 .pf-v { font-size: 17px; }
