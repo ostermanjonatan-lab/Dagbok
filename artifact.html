@@ -2565,8 +2565,9 @@ button.pf-s { padding: 0; border: 0; background: none; font: inherit; color: inh
    En ensam bild är lite större, flera ligger bredvid varandra. */
 .post .media, .post .media:last-child { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-start; aspect-ratio: auto; }
 .post .media button { display: block; flex: none; width: fit-content; height: auto; aspect-ratio: auto; max-width: 100%; }
-.post .media img { width: auto; height: auto; max-width: 130px; max-height: 130px; object-fit: contain; }
-.post .media.n1 img { max-width: 220px; max-height: 220px; }
+/* Flera bilder får samma höjd, så att raderna blir jämna även när stående och liggande blandas */
+.post .media img { width: auto; height: 104px; max-width: 100%; max-height: none; object-fit: contain; }
+.post .media.n1 img { height: auto; max-width: 220px; max-height: 220px; }
 /* Raden under texten har samma typsnitt som texten, i blyertsgrått */
 .pf-v, .post .pf-s .avatar { font-family: var(--sans); font-weight: 500; color: var(--pencil); }
 .pf-v { font-size: 17px; }
