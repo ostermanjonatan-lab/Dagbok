@@ -2174,10 +2174,14 @@ function postMedia(list) {
   if (!list || !list.length) return '';
   const shown = list.slice(0, 4);
   const extra = list.length - shown.length;
-  return `<div class="media n${shown.length}">${shown.map((id, i) =>
-    `<button type="button" data-photo="${escapeHtml(id)}" aria-label="Visa bild">
+  const one = (id, i) => `<button type="button" data-photo="${escapeHtml(id)}" aria-label="Visa bild">
       <img src="${escapeHtml(photoUrl(id))}" data-id="${escapeHtml(id)}" alt="" loading="lazy">${
-      i === 3 && extra > 0 ? `<span class="extra">+${extra}</span>` : ''}</button>`).join('')}</div>`;
+      i === 3 && extra > 0 ? `<span class="extra">+${extra}</span>` : ''}</button>`;
+  // Fyra bilder ligger två och två, med resten som +antal på den nere till höger
+  if (shown.length === 4) {
+    return `<div class="media n4"><div class="mrow">${one(shown[0], 0)}${one(shown[1], 1)}</div><div class="mrow">${one(shown[2], 2)}${one(shown[3], 3)}</div></div>`;
+  }
+  return `<div class="media n${shown.length}">${shown.map(one).join('')}</div>`;
 }
 
 // Ett ansikte för varje steg på skalan, från ledset vid 1 till glatt vid 10
