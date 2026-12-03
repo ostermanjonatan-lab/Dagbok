@@ -2763,8 +2763,9 @@ button.pf-s { padding: 0; border: 0; background: none; font: inherit; color: inh
 .stats .temp-head h3 { margin: 0; }
 .temp-mode { display: inline-flex; flex: none; padding: 2px; border-radius: 8px; background: color-mix(in srgb, var(--line) 60%, transparent); }
 .temp-mode[hidden] { display: none; }
-.temp-mode button { padding: 3px 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
-.temp-mode [aria-checked="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(42 20 24 / .12); }
+.temp-mode button { display: grid; place-items: center; width: 34px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.temp-mode svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.temp-mode [aria-checked="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 2px rgb(42 20 24 / .12); }
 #temp-trend .tarea { opacity: .28; }
 #temp-trend .tstroke { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 #temp-trend .thit { fill: transparent; }
@@ -2960,7 +2961,7 @@ button.pf-s { padding: 0; border: 0; background: none; font: inherit; color: inh
         <h3 class="st-head">Väder</h3>
         <div class="wx-chips" id="wx-chips"></div>
         <dl class="facts" id="wx-facts"></dl>
-        <div class="temp-head"><h3 id="temp-title"></h3><div class="temp-mode" id="temp-mode" role="radiogroup" aria-label="Visa som" hidden><button type="button" role="radio" data-tmode="bars">Staplar</button><button type="button" role="radio" data-tmode="line">Linje</button></div></div>
+        <div class="temp-head"><h3 id="temp-title"></h3><div class="temp-mode" id="temp-mode" role="radiogroup" aria-label="Visa som" hidden><button type="button" role="radio" data-tmode="bars" aria-label="Staplar" title="Staplar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V12M10 20V6M15 20V10M20 20V14"/></svg></button><button type="button" role="radio" data-tmode="line" aria-label="Linje" title="Linje"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 3 4-7 5 4"/></svg></button></div></div>
         <div class="trend" id="temp-trend"></div>
       </section>
       <section class="st-sec" id="st-training" hidden>

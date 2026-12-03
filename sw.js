@@ -1,5 +1,5 @@
 // Höj versionen när filerna ändras så att telefonen hämtar de nya.
-const CACHE = 'dagbok-v335';
+const CACHE = 'dagbok-v336';
 const FILES = [
   './',
   'index.html',
