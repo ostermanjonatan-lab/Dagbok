@@ -2823,6 +2823,12 @@ button.pf-s { padding: 0; border: 0; background: none; font: inherit; color: inh
 #temp-trend .tline { animation: tline-in .5s ease-out; }
 @keyframes tline-in { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { #temp-trend .tline { animation: none; } }
+#trend .tarea { opacity: .28; }
+#trend .tstroke { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+#trend .tline { animation: tline-in .5s ease-out; }
+@media (prefers-reduced-motion: reduce) { #trend .tline { animation: none; } }
+.stats .temp-head h3#trend-title { margin: 0; }
+
 
 
 /* Datumet i marginalen är ett litet rivkalenderblad: ett band i bokens tyg med veckodagen

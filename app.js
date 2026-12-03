@@ -3923,6 +3923,17 @@ function trendBuckets() {
   return trendMonths().map((ym) => ({ id: ym, ms: monthMoods(ym), name: cap(monthFmt.format(parseKey(ym + '-01'))), future: ym > todayKey().slice(0, 7) }));
 }
 
+// Humör per dag som staplar eller som en linje med fylld yta. Valet sparas.
+const MOOD_MODE_KEY = 'dagbok.humorvy';
+let moodMode = 'bars';
+try { if (localStorage.getItem(MOOD_MODE_KEY) === 'line') moodMode = 'line'; } catch {}
+$('mood-mode').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-mmode]');
+  if (!b || b.dataset.mmode === moodMode) return;
+  moodMode = b.dataset.mmode;
+  try { localStorage.setItem(MOOD_MODE_KEY, moodMode); } catch {}
+  renderTrend();
+});
 function renderTrend() {
   $('trend-title').textContent = statPeriod === 'all' ? 'Snitthumör per år'
     : `${statPeriod === 'year' ? 'Snitthumör per månad' : 'Humör per dag'}, ${selLabel(statPeriod, statSel[statPeriod]).toLowerCase()}`;
@@ -3942,7 +3953,15 @@ function renderTrend() {
   const step = bars ? (x1 - x0) / n : (x1 - x0) / (n - 1);
   const base = yOf(1) + 8;
 
+  const daily = statPeriod === 'week' || statPeriod === 'month';
+  $('mood-mode').hidden = !daily || data.filter((d) => d.avg != null).length < 2;
+  $('mood-mode').querySelectorAll('[data-mmode]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mmode === moodMode)));
+  const asLine = daily && moodMode === 'line' && !$('mood-mode').hidden;
   let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Snitthumör per månad">`;
+  if (asLine) {
+    svg += `<defs><linearGradient id="mood-grad-l" gradientUnits="userSpaceOnUse" x1="0" y1="${yOf(10)}" x2="0" y2="${yOf(1)}">${
+      [...Array(10)].map((_, k) => `<stop offset="${(k / 9).toFixed(3)}" style="stop-color: var(--m${10 - k})"/>`).join('')}</linearGradient></defs>`;
+  }
   for (const v of [1, 4, 7, 10]) {
     svg += `<line class="gl" x1="${x0}" x2="${x1}" y1="${yOf(v)}" y2="${yOf(v)}"/>`;
     svg += `<text class="lbl" x="${x0 - 8}" y="${yOf(v) + 3.5}" text-anchor="end">${v}</text>`;
@@ -3959,9 +3978,17 @@ function renderTrend() {
     pen = true;
   });
   if (path && !bars) svg += `<path class="ln" d="${path}"/>`;
+  if (asLine) {
+    // Linjen går vidare över dagar utan humör, ytan under fylls svagt i humörets färger
+    const pts = data.map((d, i) => (d.avg == null ? null : [xOf(i), yOf(d.avg)])).filter(Boolean);
+    const p = smoothPath(pts);
+    svg += `<g class="tline"><path class="tarea" d="${p} L${pts[pts.length - 1][0].toFixed(1)} ${base} L${pts[0][0].toFixed(1)} ${base} Z" fill="url(#mood-grad-l)"/><path class="tstroke" d="${p}" stroke="url(#mood-grad-l)"/></g>`;
+  }
   data.forEach((d, i) => {
     const cur = d.id === trendCur;
-    if (bars) {
+    if (asLine) {
+      if (statPeriod === 'week' && d.avg != null) svg += `<text class="mval" x="${xOf(i)}" y="${yOf(d.avg) - 7}" text-anchor="middle">${d.avg}</text>`;
+    } else if (bars) {
       const w = Math.min(statPeriod === 'all' ? 34 : 99, step * (n > 12 ? 0.7 : 0.56));
       const rx = Math.min(4, w / 2);
       // Snittets färg avrundas till närmaste humör
