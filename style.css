@@ -2809,6 +2809,20 @@ button.pf-s { padding: 0; border: 0; background: none; font: inherit; color: inh
 #temp-trend .gl.zero { stroke-dasharray: 3 3; }
 @media (prefers-reduced-motion: reduce) { #temp-trend .tbar { animation: none; } }
 #temp-trend .tbar.neg { transform-origin: top; }
+/* Rubriken för temperaturen med valet mellan staplar och linje */
+.temp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 0 4px; }
+.stats .temp-head h3 { margin: 0; }
+.temp-mode { display: inline-flex; flex: none; padding: 2px; border-radius: 8px; background: color-mix(in srgb, var(--line) 60%, transparent); }
+.temp-mode[hidden] { display: none; }
+.temp-mode button { padding: 3px 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.temp-mode [aria-checked="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgb(42 20 24 / .12); }
+#temp-trend .tarea { opacity: .28; }
+#temp-trend .tstroke { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+#temp-trend .thit { fill: transparent; }
+#temp-trend .tline { animation: tline-in .5s ease-out; }
+@keyframes tline-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { #temp-trend .tline { animation: none; } }
+
 
 /* Datumet i marginalen är ett litet rivkalenderblad: ett band i bokens tyg med veckodagen
    och dagens siffra stort på papperet under */
